@@ -1,0 +1,100 @@
+/// The reference film process, on the CPU: colour table, then halation, then grain.
+/// The GPU shaders have to match it.
+namespace silverhour
+
+@derive(Copy, Eq, Show)
+pub enum DevelopError {
+    /// The pixels are not `width * height` RGBA8 texels.
+    WrongSize { expected: u64, found: u64 }
+}
+
+fn clamp01(v: f32) -> f32 { std.f32.clamp(v, 0.0, 1.0) }
+fn to_byte(v: f32) -> u8 { (clamp01(v) * 255.0 + 0.5).to_u8() }
+fn luminance(r: f32, g: f32, b: f32) -> f32 { 0.2126 * r + 0.7152 * g + 0.0722 * b }
+fn screen(a: f32, b: f32) -> f32 { 1.0 - (1.0 - a) * (1.0 - b) }
+
+/// Noise in `0..1` that depends only on the position, so a photo always gets the same grain.
+@overflow(wrap)
+pub fn grain_at(x: u32, y: u32) -> f32 {
+    let n: u32 = (x * 0x9E3779B1u32) ^ (y * 0x85EBCA6Bu32)
+    n = n ^ (n >> 13u32)
+    n = n * 0xC2B2AE35u32
+    n = n ^ (n >> 16u32)
+    (n % 10000u32).to_f32() / 10000.0
+}
+
+/// Develops straight RGBA8 `pixels` in place. Alpha is left alone.
+pub fn develop(mut pixels: [u8], width: u64, height: u64, look: color.CubeLut, film: Film) fails { DevelopError } {
+    let expected = width * height * 4
+    if pixels.len() != expected { fail DevelopError.WrongSize { expected, found: pixels.len() } }
+    for i in 0..width * height {
+        let p = i * 4
+        let c = color.Rgb.new(pixels[p].to_f32() / 255.0, pixels[p + 1].to_f32() / 255.0, pixels[p + 2].to_f32() / 255.0)
+        let s = look.sample(c, .Tetrahedral)
+        pixels[p] = to_byte(s.r)
+        pixels[p + 1] = to_byte(s.g)
+        pixels[p + 2] = to_byte(s.b)
+    }
+    if film.halation > 0.0 { add_halation(mut pixels, width, height, film.halation) }
+    if film.grain > 0.0 { add_grain(mut pixels, width, film.grain) }
+}
+
+/// Averages `src` over `2 * radius + 1` entries along one axis, repeating the edges.
+fn blur(src: [f32], mut out: [f32], lines: u64, line_step: u64, len: u64, step: u64, radius: u64) {
+    let span = (2 * radius + 1).to_f32()
+    for l in 0..lines {
+        let base = l * line_step
+        let sum: f32 = src[base] * (radius + 1).to_f32()
+        for k in 1..radius + 1 { sum += src[base + std.num.min<u64>(k, len - 1) * step] }
+        for i in 0..len {
+            out[base + i * step] = sum / span
+            let next = std.num.min<u64>(i + radius + 1, len - 1)
+            let gone = if i >= radius { i - radius } else { 0 }
+            sum += src[base + next * step] - src[base + gone * step]
+        }
+    }
+}
+
+/// The red-orange glow of light that bounced off the back of the film.
+fn add_halation(mut pixels: [u8], width: u64, height: u64, amount: f32) {
+    let n = width * height
+    let glow: Vec<f32> = []
+    for i in 0..n {
+        let p = i * 4
+        let lum = luminance(pixels[p].to_f32(), pixels[p + 1].to_f32(), pixels[p + 2].to_f32())
+        glow.push(clamp01((lum - 200.0) / 55.0))
+    }
+    // Scaled to the picture, so a preview and a full-size photo glow alike.
+    let radius = std.num.max<u64>(std.num.min<u64>(width, height) / 90, 1)
+    let half: Vec<f32> = glow.clone()
+    for _ in 0..2u64 {
+        blur(glow.view_of(), mut half, height, width, width, 1, radius)
+        blur(half.view_of(), mut glow, width, 1, height, width, radius)
+    }
+    for i in 0..n {
+        let p = i * 4
+        let g = glow[i] * amount
+        pixels[p] = to_byte(screen(pixels[p].to_f32() / 255.0, g))
+        pixels[p + 1] = to_byte(screen(pixels[p + 1].to_f32() / 255.0, g * 0.45))
+        pixels[p + 2] = to_byte(screen(pixels[p + 2].to_f32() / 255.0, g * 0.25))
+    }
+}
+
+/// Grain is strongest in the midtones and never pushes a channel into clipping.
+fn add_grain(mut pixels: [u8], width: u64, amount: f32) {
+    for i in 0..pixels.len() / 4 {
+        let p = i * 4
+        let r = pixels[p].to_f32()
+        let g = pixels[p + 1].to_f32()
+        let b = pixels[p + 2].to_f32()
+        let lum = luminance(r, g, b) / 255.0
+        let low = std.num.min<f32>(r, std.num.min<f32>(g, b))
+        let high = std.num.max<f32>(r, std.num.max<f32>(g, b))
+        let headroom = std.num.min<f32>(low, 255.0 - high) * 0.45
+        let strength = std.num.min<f32>(amount * 32.0 * std.f32.sqrt(clamp01(4.0 * lum * (1.0 - lum))), headroom)
+        let d = (grain_at((i % width).to_u32(), (i / width).to_u32()) - 0.5) * 2.0 * strength
+        pixels[p] = to_byte((r + d) / 255.0)
+        pixels[p + 1] = to_byte((g + d) / 255.0)
+        pixels[p + 2] = to_byte((b + d) / 255.0)
+    }
+}

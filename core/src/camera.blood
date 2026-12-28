@@ -1,0 +1,33 @@
+/// The cameras a person can pick, and the film each one is loaded with.
+namespace silverhour
+
+@derive(Copy, Eq, Show)
+pub enum Camera { Everyday, Night, Street, Instant }
+
+/// What happens to a frame besides its colour table. Amounts run from 0 to 1.
+@derive(Copy, Eq, Show)
+pub struct Film {
+    pub grain: f32
+    pub halation: f32
+}
+
+pub fn Camera.all() -> [Camera; 4] { [.Everyday, .Night, .Street, .Instant] }
+
+/// The camera's stable name, which is also its look's file name in `looks/`.
+pub fn Camera.id(c: Camera) -> str {
+    match c {
+        .Everyday => "everyday"
+        .Night => "night"
+        .Street => "street"
+        .Instant => "instant"
+    }
+}
+
+pub fn Camera.film(c: Camera) -> Film {
+    match c {
+        .Everyday => Film { grain: 0.32, halation: 0.0 }
+        .Night => Film { grain: 0.36, halation: 0.6 }
+        .Street => Film { grain: 0.53, halation: 0.0 }
+        .Instant => Film { grain: 0.36, halation: 0.15 }
+    }
+}
