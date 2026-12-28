@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A vintage film camera in your browser. Photos stay on your device.">
+<meta name="theme-color" content="#1b1a18">
+<title>Silverhour</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="camera" data-camera="everyday">
+  <header class="top">
+    <h1>Silverhour</h1>
+    <div class="switches">
+      <button id="timer" type="button" aria-label="Self-timer: off">Timer <b>off</b></button>
+      <button id="date" type="button" aria-pressed="true">Date</button>
+      <button id="flip" type="button" hidden>Flip</button>
+    </div>
+  </header>
+
+  <section class="finder" aria-label="Viewfinder">
+    <canvas id="view" aria-label="Live view"></canvas>
+    <div id="cover" class="cover">
+      <p id="message">Pick a film and start shooting. Photos stay on your device.</p>
+      <button id="start" type="button">Open the camera</button>
+    </div>
+    <div id="count" class="count" aria-live="assertive"></div>
+    <div id="blink" class="blink"></div>
+  </section>
+
+  <div class="films" id="films" role="radiogroup" aria-label="Film"></div>
+
+  <footer class="bottom">
+    <button id="roll" class="roll" type="button" aria-label="Your photos" disabled></button>
+    <button id="shutter" class="shutter" type="button" aria-label="Take a photo" disabled></button>
+    <label class="import"><input id="file" type="file" accept="image/*">Import</label>
+  </footer>
+  <p id="status" class="status" role="status"></p>
+</main>
+
+<dialog id="viewer" aria-label="Your photos">
+  <img id="photo" alt="">
+  <div class="tools">
+    <button id="older" type="button" aria-label="Older photo">←</button>
+    <span id="place"></span>
+    <button id="newer" type="button" aria-label="Newer photo">→</button>
+    <a id="save" class="primary">Save</a>
+    <button id="close" type="button">Close</button>
+  </div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

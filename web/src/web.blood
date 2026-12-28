@@ -1,0 +1,85 @@
+/// What the browser calls. Pixels are straight RGBA8, and a camera is its place in `Camera.all()`.
+namespace silverhour_web
+
+/// The side of the colour table made for the GPU.
+const SIDE: u64 = 33
+const JPEG_QUALITY: u32 = 92
+
+const OK: i32 = 0
+const BAD_CAMERA: i32 = 1
+const BAD_LOOK: i32 = 2
+const BAD_SIZE: i32 = 3
+
+fn camera_at(i: u32) -> Option<silverhour.Camera> {
+    let all = silverhour.Camera.all()
+    if i.to_u64() < all.len() { .Some(all[i.to_u64()]) } else { .None }
+}
+
+fn read_look(cube: [u8]) -> Option<color.CubeLut> {
+    try { .Some(color.CubeLut.parse(std.text.from_utf8_slice(cube)?)?) } catch {
+        std.Malformed { .. } => .None
+        color.CubeError { .. } => .None
+    }
+}
+
+fn byte(v: f32) -> u8 { (std.f32.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+
+/// Writes a `.cube` file as 33x33x33 RGBA8, red fastest, for a 3D texture.
+@export("bake_look")
+pub fn bake_look(cube: [u8], mut out: [u8]) -> i32 {
+    if out.len() != SIDE * SIDE * SIDE * 4 { return BAD_SIZE }
+    let .Some(look) = read_look(cube) else { return BAD_LOOK }
+    let top = (SIDE - 1).to_f32()
+    for i in 0..SIDE * SIDE * SIDE {
+        let c = look.sample(color.Rgb.new((i % SIDE).to_f32() / top, (i / SIDE % SIDE).to_f32() / top, (i / (SIDE * SIDE)).to_f32() / top), .Tetrahedral)
+        out[i * 4] = byte(c.r)
+        out[i * 4 + 1] = byte(c.g)
+        out[i * 4 + 2] = byte(c.b)
+        out[i * 4 + 3] = 255
+    }
+    OK
+}
+
+/// How much grain the camera's film has, or a negative number for no such camera.
+@export("film_grain")
+pub fn film_grain(camera: u32) -> f32 {
+    if camera_at(camera) is .Some(c) { c.film().grain } else { -1.0 }
+}
+
+@export("film_halation")
+pub fn film_halation(camera: u32) -> f32 {
+    if camera_at(camera) is .Some(c) { c.film().halation } else { -1.0 }
+}
+
+/// Develops a frame in place, without the date or the frame. The live view has to look like this.
+@export("develop_frame")
+pub fn develop_frame(camera: u32, cube: [u8], mut pixels: [u8], width: u32, height: u32) -> i32 {
+    let .Some(c) = camera_at(camera) else { return BAD_CAMERA }
+    let .Some(look) = read_look(cube) else { return BAD_LOOK }
+    try { silverhour.develop(mut pixels, width.to_u64(), height.to_u64(), look, c.film())?; OK } catch {
+        silverhour.DevelopError.WrongSize { .. } => BAD_SIZE
+    }
+}
+
+/// Takes a frame to a finished JPEG in `out`, and returns its length, or 0 when it could not.
+/// `date` is `yyyymmdd`, or 0 for none.
+@export("take_photo")
+pub fn take_photo(camera: u32, cube: [u8], pixels: [u8], width: u32, height: u32, date: u32, mut out: [u8]) -> u32 {
+    let .Some(c) = camera_at(camera) else { return 0 }
+    let .Some(look) = read_look(cube) else { return 0 }
+    let day: Option<silverhour.Date> = if date == 0 { .None } else {
+        .Some(silverhour.Date { year: date / 10000, month: date / 100 % 100, day: date % 100 })
+    }
+    let jpeg: Vec<u8> = try {
+        let done = silverhour.finish(pixels.to_vec(), width.to_u64(), height.to_u64(), c, look, day)?
+        image.jpeg_encode_420(image.Image { w: done.width.to_u32(), h: done.height.to_u32(), pixels: done.pixels }, JPEG_QUALITY)?
+    } catch {
+        silverhour.DevelopError.WrongSize { .. } => return 0
+        image.Error.Malformed => return 0
+        image.Error.Unsupported => return 0
+        image.Error.PixelLimit { .. } => return 0
+    }
+    if jpeg.len() > out.len() { return 0 }
+    for i in 0..jpeg.len() { out[i] = jpeg[i] }
+    jpeg.len().to_u32()
+}

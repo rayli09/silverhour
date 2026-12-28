@@ -65,7 +65,7 @@ fn add_halation(mut pixels: [u8], width: u64, height: u64, amount: f32) {
         glow.push(clamp01((lum - 200.0) / 55.0))
     }
     // Scaled to the picture, so a preview and a full-size photo glow alike.
-    let radius = std.num.max<u64>(std.num.min<u64>(width, height) / 90, 1)
+    let radius = std.num.max<u64>(std.num.min<u64>(width, height) / 40, 1)
     let half: Vec<f32> = glow.clone()
     for _ in 0..2u64 {
         blur(glow.view_of(), mut half, height, width, width, 1, radius)

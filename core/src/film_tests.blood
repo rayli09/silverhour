@@ -59,7 +59,7 @@ test "halation glows red around a light and not far from it" {
 test "every camera's look loads, and Street has no colour" {
     provide { std.sys.Host } {
         for c in Camera.all() {
-            let look = color.CubeLut.parse(std.sys.Fs.read_text("looks/${c.id()}.cube")?)?
+            let look = color.CubeLut.parse(std.sys.Fs.read_text("core/looks/${c.id()}.cube")?)?
             let px: Vec<u8> = [200, 90, 40, 255]
             develop(mut px, 1, 1, look, NO_EFFECTS)?
             assert px != [200, 90, 40, 255]

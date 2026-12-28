@@ -1,0 +1,42 @@
+namespace silverhour
+
+test "the date lights the lower right corner only" {
+    let px = flat(300, 200, 0)
+    stamp_date(mut px, 300, 200, Date { year: 2026, month: 12, day: 28 })?
+    let lit: u64 = 0
+    for y in 0..200u64 {
+        for x in 0..300u64 {
+            let p = (y * 300 + x) * 4
+            if px[p] > 0 {
+                lit += 1
+                assert x > 150 && y > 150
+                assert px[p] >= px[p + 1] && px[p + 1] >= px[p + 2]
+            }
+        }
+    }
+    assert lit > 50
+}
+
+test "different dates look different" {
+    let a = flat(300, 200, 0)
+    let b = flat(300, 200, 0)
+    stamp_date(mut a, 300, 200, Date { year: 2026, month: 12, day: 28 })?
+    stamp_date(mut b, 300, 200, Date { year: 2026, month: 12, day: 29 })?
+    assert a != b
+}
+
+test "a tiny picture gets no date" {
+    let px = flat(40, 40, 0)
+    stamp_date(mut px, 40, 40, Date { year: 2026, month: 1, day: 1 })?
+    assert px == flat(40, 40, 0)
+}
+
+test "only Instant is mounted in white" {
+    let look = color.CubeLut.parse(PLAIN)?
+    let framed = finish(flat(100, 100, 90), 100, 100, .Instant, look, .None)?
+    assert framed.width == 112 && framed.height == 128
+    assert framed.pixels.len() == 112 * 128 * 4
+    assert framed.pixels[0] == 246
+    let bare = finish(flat(100, 100, 90), 100, 100, .Everyday, look, .None)?
+    assert bare.width == 100 && bare.height == 100
+}

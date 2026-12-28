@@ -1,0 +1,13 @@
+Package {
+    name: "silverhour_web"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "silverhour", source: .Path { path: "../core" } }
+        Dep { name: "color", source: .Blood }
+        Dep { name: "image", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["bake_look", "film_grain", "film_halation", "develop_frame", "take_photo"] }
+}

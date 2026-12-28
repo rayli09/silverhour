@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node check.js" },
+  "devDependencies": { "playwright": "1.63.0" }
+}
