@@ -1,0 +1,363 @@
+/// What every click, key and answer from the page's script does to the state.
+namespace silverhour_app
+
+/// What a person did. Filters, frames, tabs and sizes are named by their place, tweaks by theirs in an edit.
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    AddPhotos
+    Turn
+    Undo
+    Redo
+    Pick(u32)
+    Slide(u32)
+    SlideHold
+    TypeStart
+    Type(u32)
+    TypeDone(u32)
+    TypeEnd
+    Frame(u32)
+    Dated
+    Day
+    StartOver
+    Open(u32)
+    Remove(u32)
+    Try(u32)
+    CompareStart
+    CompareEnd
+    CompareFocus
+    CompareBlur
+    Press
+    Move
+    Release
+    Cancel
+    Tab(u32)
+    AskSave
+    SaveSize(u32)
+    SaveEvery
+    Save
+}
+
+// What the subscriptions made in `init` are called.
+const KEY_DOWN: u32 = 1
+const KEY_UP: u32 = 2
+const STAGE: u32 = 3
+/// Timers count up from here.
+const TIMERS: u32 = 100
+
+/// The page's script listens here.
+const SCRIPT: str = "view"
+
+pub fn tab_name(tab: u32) -> str {
+    match tab { 1 => "adjust", 2 => "frame", _ => "filters" }
+}
+
+/// Runs once, when the app starts.
+pub fn init(mut _s: State, mut c: web.Cmds<Msg>) {
+    c.subscribe(KEY_DOWN, "keydown")
+    c.subscribe(KEY_UP, "keyup")
+    c.subscribe(0, "blur")
+    c.observe_resize(STAGE, "#stage")
+}
+
+fn send(mut c: web.Cmds<Msg>, event: str, data: str) { c.port(SCRIPT, "$event\n$data") }
+
+/// Shows a message for five seconds.
+fn say(mut s: State, mut c: web.Cmds<Msg>, text: str) {
+    s.status = text.clone()
+    s.status_id += 1
+    c.timeout(TIMERS + s.status_id, 5000)
+}
+
+fn change(mut s: State, next: Edit, run: u32) { if !s.is_empty() { s.photos[s.at].change(next, run) } }
+
+fn tweak(mut s: State, at: u64, value: i32, run: u32) {
+    let (low, high) = range_of(at)
+    let next = s.edit()
+    next.tweaks[at] = std.num.clamp(value, low, high).to_i16()
+    change(mut s, next, run)
+}
+
+fn pick(mut s: State, filter: u32) { change(mut s, s.edit().through(filter), 0) }
+
+fn turn(mut s: State) {
+    let next = s.edit()
+    next.turns = (next.turns + 1) % 4
+    change(mut s, next, 0)
+}
+
+fn open(mut s: State, mut c: web.Cmds<Msg>, at: u64) {
+    s.at = at
+    s.near = false
+    s.draft = .None
+    reveal(mut c, "#shot-${s.photos[at].id}")
+}
+
+/// Scrolls just enough to show an element.
+fn reveal(mut c: web.Cmds<Msg>, selector: str) { send(mut c, "reveal", selector) }
+
+fn remove(mut s: State, mut c: web.Cmds<Msg>, id: u32) {
+    let .Some(at) = s.find(id) else { return }
+    let _ = s.photos.remove(at) catch { NotFound { .. } => return }
+    send(mut c, "forget", "$id")
+    let left = s.photos.len()
+    if at < s.at { s.at -= 1 } else if at == s.at { s.near = false }
+    if s.at >= left { s.at = if left == 0 { 0u64 } else { left - 1 } }
+}
+
+fn compare(mut s: State, on: bool) { s.comparing = on && !s.is_empty() }
+
+fn closer(mut s: State, x: f64, y: f64) {
+    s.near = !s.near
+    s.spot_x = x
+    s.spot_y = y
+}
+
+fn ask_save(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() { return }
+    s.saving = true
+    s.size = 0
+    s.save_note = ""
+    send(mut c, "dialog", "open")
+}
+
+/// One edit for the script: photo, turns, whether it is the original, filter, day, frame, then the tweaks.
+fn line_of(photo: Photo, plain: bool) -> str {
+    let e = if plain { Edit { turns: photo.edit.turns, ..Edit.fresh(0) } } else { photo.edit }
+    let line = "${photo.id} ${e.turns} ${if plain { 1u32 } else { 0u32 }} ${e.filter} ${e.day} ${e.frame}"
+    for t in e.tweaks { line = "$line $t" }
+    line
+}
+
+/// The file's name without its ending, then the filter.
+pub fn save_name(photo: Photo) -> str {
+    let end: u64 = photo.name.len()
+    for i in 0..photo.name.len() { if photo.name.byte(i) == '.' && i > 0 { end = i } }
+    "${photo.name[0u64..end]}-${silverhour.filters()[photo.edit.filter.to_u64()].id}.jpg"
+}
+
+fn save(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() || s.busy { return }
+    let sizes = outputs(s.photos[s.at])
+    let long = if s.size.to_u64() < sizes.len() { sizes[s.size.to_u64()].long } else { 0u32 }
+    let all = s.every && s.photos.len() > 1
+    let job = "$long"
+    for i in 0..s.photos.len() {
+        if all || i == s.at { job = "$job\n${line_of(s.photos[i], false)}\t${save_name(s.photos[i])}" }
+    }
+    s.busy = true
+    s.save_note = "Developing"
+    send(mut c, "save", job)
+}
+
+/// A typed value in hundredths, or nothing when it is no number.
+fn typed(text: str, high: i32) -> Option<i32> {
+    let plain = text.trim().replace(",", ".").replace("−", "-").replace("+", "")
+    let n = std.num.parse_f64(plain) catch { std.Malformed { .. } => return .None }
+    if n > 1000.0 || n < -1000.0 { return .None }
+    .Some(rounded(n / 100.0 * high.to_f64()))
+}
+
+fn rounded(v: f64) -> i32 { (if v < 0.0 { v - 0.5 } else { v + 0.5 }).to_i32() }
+
+/// `2026-12-28` as 20261228, or 0.
+fn day_of(text: str) -> u32 { (std.num.parse_u64(text.replace("-", "")) ?? 0).to_u32() }
+
+/// Tells the script which picture to draw, when it is a new one.
+fn redraw(mut s: State, mut c: web.Cmds<Msg>) {
+    let want = if s.is_empty() { "" } else { line_of(s.photos[s.at], s.comparing) }
+    if want == s.asked { return }
+    if !want.is_empty() { send(mut c, "draw", want) }
+    c.set_attr_sel("body", "data-view", if want.is_empty() { "empty" } else { "edit" })
+    s.asked = want
+}
+
+/// Handles what a person did. Answers whether the page has to change.
+pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> bool {
+    match msg {
+        .AddPhotos => { send(mut c, "choose", ""); return false }
+        .Turn => turn(mut s),
+        .Undo => if !s.is_empty() { s.photos[s.at].undo() },
+        .Redo => if !s.is_empty() { s.photos[s.at].redo() },
+        .Pick(filter) => pick(mut s, filter),
+        .SlideHold => { s.runs += 1; return false }
+        .Slide(tweak_at) => {
+            let at = tweak_at.to_u64()
+            let value = rounded((std.num.parse_f64(ev.value) ?? 0.0) * 100.0)
+            let (low, high) = range_of(at)
+            // A small catch at the starting value makes it easy to come back to.
+            let home = tweaks_of(s.edit().filter)[at].to_i32()
+            let near = std.i32.abs(value - home) * 1000 < (high - low) * 12
+            tweak(mut s, at, if near { home } else { value }, s.runs * 16 + tweak_at + 1)
+        }
+        .TypeStart => { s.focus = .Typing; return false }
+        .Type(at) => s.draft = .Some((at.to_u64(), ev.value.clone())),
+        .TypeDone(tweak_at) => {
+            let at = tweak_at.to_u64()
+            let (_, high) = range_of(at)
+            match typed(ev.value, high) { .Some(value) => tweak(mut s, at, value, 0), .None => () }
+            s.draft = .None
+        }
+        .TypeEnd => { s.focus = .Page; s.draft = .None }
+        .Frame(frame) => { let next = s.edit(); next.frame = frame; change(mut s, next, 0) }
+        .Dated => if !s.is_empty() {
+            let next = s.edit()
+            next.day = if next.day == 0 { s.photos[s.at].taken } else { 0u32 }
+            change(mut s, next, 0)
+        },
+        .Day => {
+            let day = day_of(ev.value)
+            if day > 0 && !s.is_empty() {
+                s.photos[s.at].taken = day
+                let next = s.edit()
+                next.day = day
+                change(mut s, next, 0)
+            }
+        }
+        .StartOver => { let e = s.edit(); change(mut s, Edit { turns: e.turns, ..Edit.fresh(e.filter) }, 0) }
+        .Open(id) => match s.find(id) { .Some(at) => open(mut s, mut c, at), .None => () },
+        .Remove(id) => remove(mut s, mut c, id),
+        .Try(i) => {
+            let one = samples()[i.to_u64()]
+            s.trying = .Some(i)
+            send(mut c, "sample", "${one.id}\n${one.filter}\n${one.taken}\n${one.place}")
+        }
+        .CompareStart => {
+            let p = web.PointerEvent.parse(ev.value)
+            c.pointer_capture_sel("#compare", p.pointer_id, true)
+            compare(mut s, true)
+        }
+        .CompareEnd => compare(mut s, false),
+        .CompareFocus => { s.focus = .Compare; return false }
+        .CompareBlur => { s.focus = .Page; return false }
+        .Press => {
+            let p = web.PointerEvent.parse(ev.value)
+            if p.buttons != 1 { return false }
+            c.pointer_capture_sel("#card", p.pointer_id, true)
+            s.drag = .Some(Drag { x: p.client_x, y: p.client_y, from_x: s.spot_x, from_y: s.spot_y, moved: false })
+            return false
+        }
+        .Move => {
+            let .Some(drag) = s.drag else { return false }
+            let p = web.PointerEvent.parse(ev.value)
+            let dx = p.client_x - drag.x
+            let dy = p.client_y - drag.y
+            if dx * dx + dy * dy > 16.0 { drag.moved = true }
+            s.drag = .Some(drag)
+            if !s.near || !drag.moved || p.width <= 0.0 || p.height <= 0.0 { return false }
+            s.spot_x = std.f64.clamp(drag.from_x - dx / p.width, 0.0, 1.0)
+            s.spot_y = std.f64.clamp(drag.from_y - dy / p.height, 0.0, 1.0)
+        }
+        .Release => {
+            let .Some(drag) = s.drag else { return false }
+            s.drag = .None
+            let p = web.PointerEvent.parse(ev.value)
+            if !drag.moved && p.width > 0.0 && p.height > 0.0 { closer(mut s, p.x / p.width, p.y / p.height) }
+        }
+        .Cancel => s.drag = .None,
+        .Tab(tab) => { s.tab = tab; c.set_attr_sel("body", "data-tab", tab_name(tab)) }
+        .AskSave => ask_save(mut s, mut c),
+        .SaveSize(i) => s.size = i,
+        .SaveEvery => s.every = !s.every,
+        .Save => save(mut s, mut c),
+    }
+    redraw(mut s, mut c)
+    true
+}
+
+/// Handles what the browser and the page's script report. `tag` is the element a key was pressed in.
+pub fn notify(mut s: State, ev: web.HostEvent, tag: str, mut c: web.Cmds<Msg>) -> bool {
+    match ev {
+        .Resize(_, size) => s.stage = size,
+        .Timeout(id) => { if id != TIMERS + s.status_id { return false }; s.status = "" }
+        .WindowBlur => compare(mut s, false),
+        .WindowKey(KEY_UP, key) => { if key.key != " " || !s.comparing { return false }; compare(mut s, false) }
+        .WindowKey(_, key) => if !press_key(mut s, key, tag, mut c) { return false },
+        .Port(port) => heard(mut s, port, mut c),
+        _ => return false,
+    }
+    redraw(mut s, mut c)
+    true
+}
+
+fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) -> bool {
+    if s.is_empty() || s.saving { return false }
+    let command = key.mods & (web.MOD_CTRL | web.MOD_META) != 0
+    let name = key.key.lower()
+    let typing = s.focus == .Typing
+    if command && name == "z" && !typing {
+        c.prevent_default()
+        if key.mods & web.MOD_SHIFT != 0 { s.photos[s.at].redo() } else { s.photos[s.at].undo() }
+        return true
+    }
+    if command && name == "e" {
+        c.prevent_default()
+        ask_save(mut s, mut c)
+        return true
+    }
+    if typing || command || key.mods & web.MOD_ALT != 0 { return false }
+    if name == "r" { turn(mut s); return true }
+    if name == "z" { closer(mut s, 0.5, 0.5); return true }
+    if tag == "input" { return false }
+    if name == " " && (tag != "button" || s.focus == .Compare) {
+        c.prevent_default()
+        compare(mut s, true)
+        return true
+    }
+    let count = silverhour.filters().len().to_u32()
+    let filter = s.edit().filter
+    let shots = s.photos.len()
+    match name {
+        "arrowdown" => step_filter(mut s, mut c, (filter + 1) % count),
+        "arrowup" => step_filter(mut s, mut c, (filter + count - 1) % count),
+        "arrowright" => { if shots < 2 { return false }; open(mut s, mut c, (s.at + 1) % shots) }
+        "arrowleft" => { if shots < 2 { return false }; open(mut s, mut c, (s.at + shots - 1) % shots) }
+        _ => return false,
+    }
+    true
+}
+
+fn step_filter(mut s: State, mut c: web.Cmds<Msg>, filter: u32) {
+    c.prevent_default()
+    pick(mut s, filter)
+    reveal(mut c, "[data-filter=${silverhour.filters()[filter.to_u64()].id}]")
+}
+
+/// A number from a list the script sent, or 0.
+fn number(parts: Vec<str>, i: u64) -> u32 { if i < parts.len() { (std.num.parse_u64(parts[i]) ?? 0).to_u32() } else { 0u32 } }
+
+/// Handles what the page's script reports.
+fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
+    let parts = port.data.split("\n")
+    match port.event {
+        // A photo was opened: id, preview size, full size, day, 1 for the first of its batch, its filter or nothing, name.
+        "opened" => {
+            if parts.len() < 9 { return }
+            let given = std.num.parse_u64(parts[7]) catch { std.Malformed { .. } => 6, std.Overflow { .. } => 6 }
+            let filter = if given < 6 { given.to_u32() } else { s.edit().filter }
+            s.photos.push(Photo {
+                id: number(parts, 0), name: parts[8].clone(), preview: Size { width: number(parts, 1), height: number(parts, 2) },
+                full: Size { width: number(parts, 3), height: number(parts, 4) }, taken: number(parts, 5), edit: Edit.fresh(filter),
+                past: [], future: [], run: 0
+            })
+            if parts[6] == "1" { open(mut s, mut c, s.photos.len() - 1) }
+        }
+        "tried" => s.trying = .None,
+        "say" => say(mut s, mut c, port.data),
+        "shown" => s.shown = .Some(Shown { id: number(parts, 0), turns: number(parts, 1), plain: number(parts, 2) == 1 }),
+        "home" => {
+            let at = number(parts, 0).to_u64()
+            if at < TWEAKS { tweak(mut s, at, tweaks_of(s.edit().filter)[at].to_i32(), 0) }
+        }
+        "developing" => s.save_note = "Developing ${number(parts, 0)} of ${number(parts, 1)}",
+        "saved" => {
+            s.busy = false
+            send(mut c, "dialog", "close")
+            let n = number(parts, 0)
+            say(mut s, mut c, if n > 1 { "Saved $n photos" } else { "Saved" })
+        }
+        "unsaved" => { s.busy = false; s.save_note = port.data.clone() }
+        "closed" => s.saving = false,
+        "trouble" => s.trouble = port.data.clone(),
+        _ => (),
+    }
+}

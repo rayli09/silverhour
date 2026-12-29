@@ -26,3 +26,5 @@ The sample photos show places in Europe. They are Wikimedia Commons featured pic
 | Bernina Pass, Switzerland | [Berninabahn im Winter](https://commons.wikimedia.org/wiki/File:Berninabahn_zwischen_Lagalb_und_Ospizio_Bernina_im_Winter.jpg) |
 
 The page uses the [Geist](https://github.com/vercel/geist-font) typeface under the [SIL Open Font License](licenses/Geist-OFL.txt).
+
+The interface is built with [blood-web](https://github.com/anomalyco/blood-web) under the [MIT License](licenses/blood-web.txt). `web/site/blood-dom.js` is a copy of its browser runtime.

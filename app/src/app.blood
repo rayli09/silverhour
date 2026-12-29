@@ -1,0 +1,60 @@
+/// What blood-dom, the browser side of the web framework, calls. The names and shapes are its contract.
+namespace silverhour_app
+
+@export("bw_open")
+pub fn bw_open(_state: [u8]) -> u64 { std.hot.box_new(web.IslandHost.new<State, Msg>(State.new())) }
+
+@export("bw_close")
+pub fn bw_close(handle: u64) -> u32 { if std.hot.try_box_drop<web.IslandHost<State, Msg>>(handle) { 1 } else { 0 } }
+
+@export("bw_mount")
+pub fn bw_mount(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0 }
+    let n = h.mount_with(init, draw, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_resume")
+pub fn bw_resume(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0 }
+    let n = h.resume_with(init, draw, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_event")
+pub fn bw_event(handle: u64, slot: u32, payload: [u8], mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0 }
+    let n = h.dispatch(slot, std.text.from_utf8_lossy(payload), on, draw, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_notify")
+pub fn bw_notify(handle: u64, kind: u32, req_id: u32, payload: [u8], mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0 }
+    let text = std.text.from_utf8_lossy(payload)
+    h.cmds.clear()
+    // The element's tag comes last in a key's payload, and `KeyEvent` leaves it out.
+    let parts = text.split("\t")
+    let changed = notify(mut h.state, web.HostEvent.decode(kind, req_id, text), parts[parts.len() - 1], mut h.cmds)
+    let n = h.settle(changed, on, draw, mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+@export("bw_flush")
+pub fn bw_flush(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(h) = std.hot.try_box_take<web.IslandHost<State, Msg>>(handle) else { return 0 }
+    let n = h.flush(mut out)
+    let _ = std.hot.try_box_put<web.IslandHost<State, Msg>>(handle, move h)
+    n
+}
+
+/// The page as HTML, so it is there before the app has loaded. The app then takes it over.
+pub fn first_page() -> str {
+    let v = web.View.new<Msg>()
+    draw(State.new(), mut v)
+    v.render_html(.Resumable)
+}

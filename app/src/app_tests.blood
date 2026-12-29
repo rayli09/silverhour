@@ -1,0 +1,138 @@
+namespace silverhour_app_tests
+
+fn hear(mut s: silverhour_app.State, event: str, data: str) -> str {
+    let c = web.Cmds.new<silverhour_app.Msg>()
+    let _ = silverhour_app.notify(mut s, .Port(web.PortEvent { id: "view", event: event.clone(), data: data.clone() }), "", mut c)
+    orders(c)
+}
+
+/// Does what a person did, and answers with everything it asked the page for.
+fn act(mut s: silverhour_app.State, msg: silverhour_app.Msg, value: str) -> str {
+    let c = web.Cmds.new<silverhour_app.Msg>()
+    let _ = silverhour_app.on(mut s, msg, web.Event.text(web.EVENT_CLICK, value), mut c)
+    orders(c)
+}
+
+fn orders(c: web.Cmds<silverhour_app.Msg>) -> str {
+    let all = ""
+    for h in c.host { all = "$all${std.text.from_utf8_lossy(h.payload.view_of())}|" }
+    all
+}
+
+fn with_photo() -> silverhour_app.State {
+    let s = silverhour_app.State.new()
+    let _ = hear(mut s, "opened", "1\n1600\n1200\n4000\n3000\n20200710\n1\n\nsea.side.jpg")
+    s
+}
+
+test "a slider drag undoes as one step" {
+    let s = with_photo()
+    let _ = act(mut s, .SlideHold, "")
+    let _ = act(mut s, .Slide(1), "0.2")
+    let _ = act(mut s, .Slide(1), "0.5")
+    let _ = act(mut s, .SlideHold, "")
+    let _ = act(mut s, .Slide(1), "0.7")
+    assert s.edit().tweaks[1] == 70
+    let _ = act(mut s, .Undo, "")
+    assert s.edit().tweaks[1] == 50
+    let _ = act(mut s, .Undo, "")
+    assert s.edit() == silverhour_app.Edit.fresh(1)
+    let _ = act(mut s, .Redo, "")
+    assert s.edit().tweaks[1] == 50
+}
+
+test "a slider catches at its starting value" {
+    let s = with_photo()
+    let _ = act(mut s, .Slide(1), "0.04")
+    assert s.edit().tweaks[1] == 0
+    let _ = act(mut s, .Slide(1), "-0.05")
+    assert s.edit().tweaks[1] == -5
+}
+
+test "a new filter brings its effects and frame, and keeps what a person set" {
+    let s = with_photo()
+    let _ = act(mut s, .Slide(9), "0.9")
+    let _ = act(mut s, .Pick(5), "")
+    let own = silverhour_app.tweaks_of(5)
+    assert s.edit().tweaks[9] == 90
+    assert s.edit().tweaks[12] == own[12]
+    assert s.edit().frame == 3
+    let _ = act(mut s, .Frame(1), "")
+    let _ = act(mut s, .Pick(2), "")
+    assert s.edit().frame == 1
+    let _ = act(mut s, .StartOver, "")
+    assert s.edit() == silverhour_app.Edit.fresh(2)
+}
+
+test "typed values are read as percentages and kept in range" {
+    let s = with_photo()
+    let _ = act(mut s, .TypeDone(1), "50")
+    assert s.edit().tweaks[1] == 100
+    let _ = act(mut s, .TypeDone(4), "−40,4")
+    assert s.edit().tweaks[4] == -40
+    let _ = act(mut s, .TypeDone(4), "900")
+    assert s.edit().tweaks[4] == 100
+    let _ = act(mut s, .TypeDone(4), "lots")
+    assert s.edit().tweaks[4] == 100
+}
+
+test "values read as people expect" {
+    assert silverhour_app.decimal(-40) == "-0.4"
+    assert silverhour_app.decimal(5) == "0.05"
+    assert silverhour_app.decimal(-200) == "-2"
+    assert silverhour_app.decimal(125) == "1.25"
+    assert silverhour_app.reads(100, -200, 200) == "+50"
+    assert silverhour_app.reads(42, 0, 100) == "42"
+    assert silverhour_app.dashed(20130825) == "2013-08-25"
+}
+
+test "removing photos keeps the right one open" {
+    let s = with_photo()
+    let _ = hear(mut s, "opened", "2\n900\n600\n900\n600\n20200101\n0\n\nb.png")
+    let _ = hear(mut s, "opened", "3\n900\n600\n900\n600\n20200101\n0\n3\nc.png")
+    assert s.at == 0
+    assert s.photos[2].edit.filter == 3
+    let _ = act(mut s, .Open(2), "")
+    let _ = act(mut s, .Remove(1), "")
+    assert s.photos[s.at].id == 2
+    let _ = act(mut s, .Remove(2), "")
+    assert s.photos[s.at].id == 3
+    assert act(mut s, .Remove(3), "").contains("empty")
+    assert s.is_empty()
+    // Nothing breaks with no photo open.
+    for msg in [silverhour_app.Msg.Turn, .Undo, .Redo, .Pick(3), .Slide(1), .Dated, .Day, .StartOver, .Save, .AskSave, .CompareStart] { let _ = act(mut s, msg, "") }
+    assert s.is_empty()
+}
+
+test "a picture is asked for once" {
+    let s = with_photo()
+    assert act(mut s, .Pick(3), "").contains("draw\n1 0 0 3 0 0 100 ")
+    assert !act(mut s, .Pick(3), "").contains("draw")
+    assert !act(mut s, .Tab(1), "").contains("draw")
+}
+
+test "sizes to save at follow the turn, and names the filter" {
+    let s = with_photo()
+    let _ = act(mut s, .Turn, "")
+    let sizes = silverhour_app.outputs(s.photos[0])
+    assert sizes.len() == 3
+    assert sizes[1].size.width == 2250
+    assert sizes[1].size.height == 3000
+    assert silverhour_app.save_name(s.photos[0]) == "sea.side-marigold.jpg"
+    let _ = act(mut s, .SaveSize(2), "")
+    assert act(mut s, .Save, "").contains("save\n1600\n1 1 0 1 0 0 100 ")
+    assert s.busy
+    // A second press waits for the first.
+    assert !act(mut s, .Save, "").contains("save\n")
+}
+
+test "the date stamp uses the photo's day until another is typed" {
+    let s = with_photo()
+    let _ = act(mut s, .Dated, "")
+    assert s.edit().day == 20200710
+    let _ = act(mut s, .Day, "2001-02-03")
+    let _ = act(mut s, .Dated, "")
+    assert s.edit().day == 0
+    let _ = act(mut s, .Dated, "")
+    assert s.edit().day == 20010203
+}

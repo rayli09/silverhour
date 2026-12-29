@@ -1,0 +1,281 @@
+/// The state: the open photos, the edit of each, and what the screen shows.
+namespace silverhour_app
+
+/// How many tweaks an edit has, in the order the film core reads them.
+pub const TWEAKS: u64 = 14
+/// The effects are the last tweaks: grain, grain size, halation, mist, vignette.
+const EFFECTS: u64 = 9
+
+/// A slider. Tweaks count in hundredths, so equal edits are exactly equal.
+pub struct Slider {
+    pub tweak: u64
+    pub key: str
+    pub label: str
+    pub low: i32
+    pub high: i32
+    /// What its two ends do. Empty for the fine controls.
+    pub less: str
+    pub more: str
+}
+
+/// The three sliders everyone sees.
+pub fn simple() -> [Slider; 3] {
+    [
+        Slider { tweak: 0, key: "strength", label: "Filter", low: 0, high: 100, less: "Less", more: "More" }
+        Slider { tweak: 1, key: "exposure", label: "Brightness", low: -200, high: 200, less: "Darker", more: "Brighter" }
+        Slider { tweak: 2, key: "warmth", label: "Color", low: -100, high: 100, less: "Cooler", more: "Warmer" }
+    ]
+}
+
+/// The rest, behind "Fine-tune".
+pub fn fine() -> [Slider; 11] {
+    [
+        Slider { tweak: 4, key: "contrast", label: "Contrast", low: -100, high: 100, less: "", more: "" }
+        Slider { tweak: 5, key: "highlights", label: "Highlights", low: -100, high: 100, less: "", more: "" }
+        Slider { tweak: 6, key: "shadows", label: "Shadows", low: -100, high: 100, less: "", more: "" }
+        Slider { tweak: 8, key: "fade", label: "Fade", low: 0, high: 100, less: "", more: "" }
+        Slider { tweak: 7, key: "saturation", label: "Vividness", low: -100, high: 100, less: "", more: "" }
+        Slider { tweak: 3, key: "tint", label: "Tint", low: -100, high: 100, less: "", more: "" }
+        Slider { tweak: 9, key: "grain", label: "Grain", low: 0, high: 100, less: "", more: "" }
+        Slider { tweak: 10, key: "grainSize", label: "Grain size", low: 0, high: 100, less: "", more: "" }
+        Slider { tweak: 11, key: "halation", label: "Glow", low: 0, high: 100, less: "", more: "" }
+        Slider { tweak: 12, key: "mist", label: "Mist", low: 0, high: 100, less: "", more: "" }
+        Slider { tweak: 13, key: "vignette", label: "Dark corners", low: -100, high: 100, less: "", more: "" }
+    ]
+}
+
+/// The lowest and highest value of a tweak.
+pub fn range_of(tweak: u64) -> (i32, i32) {
+    if tweak == 1 { return (-200, 200) }
+    if tweak == 0 || tweak == 8 || (tweak >= EFFECTS && tweak < 13) { return (0, 100) }
+    (-100, 100)
+}
+
+/// A photo to try, opened with the filter that suits it. `taken` is when the shutter went.
+pub struct Sample { pub id: str, pub place: str, pub filter: u32, pub taken: u32 }
+
+pub fn samples() -> [Sample; 6] {
+    [
+        Sample { id: "montmartre", place: "Montmartre, Paris", filter: 1, taken: 20190930 }
+        Sample { id: "karystos", place: "Karystos, Greece", filter: 2, taken: 20160718 }
+        Sample { id: "bernina", place: "Bernina Pass, Switzerland", filter: 4, taken: 20070321 }
+        Sample { id: "viborg", place: "Viborg, Denmark", filter: 5, taken: 20170415 }
+        Sample { id: "rome", place: "Tiber, Rome", filter: 3, taken: 20130825 }
+        Sample { id: "seine", place: "Pont Royal, Paris", filter: 1, taken: 20200710 }
+    ]
+}
+
+/// Everything done to one photo.
+@derive(Copy, Eq, Show)
+pub struct Edit {
+    pub filter: u32
+    pub frame: u32
+    /// Quarter turns.
+    pub turns: u32
+    /// `yyyymmdd`, or 0 for no date.
+    pub day: u32
+    pub tweaks: [i16; 14]
+}
+
+fn hundredths(v: f32) -> i16 {
+    let scaled = v * 100.0
+    (if scaled < 0.0 { scaled - 0.5 } else { scaled + 0.5 }).to_i16()
+}
+
+/// A filter's own settings, before anyone changes them.
+pub fn tweaks_of(filter: u32) -> [i16; 14] {
+    let fx = silverhour.filters()[filter.to_u64()].effects
+    [100, 0, 0, 0, 0, 0, 0, 0, 0, hundredths(fx.grain), hundredths(fx.grain_size), hundredths(fx.halation), hundredths(fx.mist), hundredths(fx.vignette)]
+}
+
+/// The frame that belongs to a filter, as its place in `silverhour.Frame.all()`.
+pub fn frame_of(filter: u32) -> u32 {
+    let own = silverhour.filters()[filter.to_u64()].frame
+    let frames = silverhour.Frame.all()
+    for i in 0..frames.len() { if frames[i] == own { return i.to_u32() } }
+    0
+}
+
+pub fn Edit.fresh(filter: u32) -> Edit { Edit { filter, frame: frame_of(filter), turns: 0, day: 0, tweaks: tweaks_of(filter) } }
+
+/// Whether nothing but the filter and the turn was changed.
+pub fn Edit.is_plain(e: Edit) -> bool { Edit { turns: e.turns, ..Edit.fresh(e.filter) } == e }
+
+/// The same edit through another filter. Effects and the frame follow it, except the ones a person set.
+pub fn Edit.through(e: Edit, filter: u32) -> Edit {
+    let was = tweaks_of(e.filter)
+    let new = tweaks_of(filter)
+    let next = e
+    next.filter = filter
+    next.tweaks[0] = 100
+    for i in EFFECTS..TWEAKS { if e.tweaks[i] == was[i] { next.tweaks[i] = new[i] } }
+    if e.frame == frame_of(e.filter) { next.frame = frame_of(filter) }
+    next
+}
+
+/// A size in pixels.
+@derive(Copy, Eq, Show)
+pub struct Size { pub width: u32, pub height: u32 }
+
+pub struct Photo {
+    pub id: u32
+    pub name: str
+    /// The preview and the file, before any turn.
+    pub preview: Size
+    pub full: Size
+    /// The day it was taken, or the one a person typed.
+    pub taken: u32
+    pub edit: Edit
+    pub past: Vec<Edit>
+    pub future: Vec<Edit>
+    /// The drag that made the last change, or 0.
+    pub run: u32
+}
+
+/// Changes the edit. Changes that share a `run` (one drag of a slider) undo together.
+pub fn Photo.change(mut p: Photo, next: Edit, run: u32) {
+    if next == p.edit { return }
+    if run == 0 || run != p.run {
+        p.past.push(p.edit)
+        p.future.clear()
+    }
+    p.run = run
+    p.edit = next
+}
+
+pub fn Photo.undo(mut p: Photo) {
+    let was = p.past.pop() catch { NotFound { .. } => return }
+    p.future.push(p.edit)
+    p.edit = was
+    p.run = 0
+}
+
+pub fn Photo.redo(mut p: Photo) {
+    let next = p.future.pop() catch { NotFound { .. } => return }
+    p.past.push(p.edit)
+    p.edit = next
+    p.run = 0
+}
+
+/// `size` after `turns` quarter turns.
+pub fn Size.turned(size: Size, turns: u32) -> Size {
+    if turns % 2 == 1 { Size { width: size.height, height: size.width } } else { size }
+}
+
+/// What the canvas shows right now. It can be a moment behind the edit.
+@derive(Copy, Eq, Show)
+pub struct Shown { pub id: u32, pub turns: u32, pub plain: bool }
+
+/// A press on the photo.
+@derive(Copy, Eq, Show)
+pub struct Drag { pub x: f64, pub y: f64, pub from_x: f64, pub from_y: f64, pub moved: bool }
+
+/// What the keyboard belongs to, where that changes what a key does.
+@derive(Copy, Eq, Show)
+pub enum Focus { Page, Typing, Compare }
+
+pub struct State {
+    pub photos: Vec<Photo>
+    /// The place in `photos` of the one on screen.
+    pub at: u64
+    pub shown: Option<Shown>
+    pub comparing: bool
+    /// The size of the space for the photo, and how many screen pixels one of its pixels has.
+    pub stage: web.ResizeEvent
+    pub near: bool
+    /// The spot of the photo that a close-up is centered on, from 0 to 1.
+    pub spot_x: f64
+    pub spot_y: f64
+    pub drag: Option<Drag>
+    pub focus: Focus
+    /// What is being typed next to a slider: the tweak and the text.
+    pub draft: Option<(u64, str)>
+    pub runs: u32
+    /// The sample that is loading.
+    pub trying: Option<u32>
+    pub tab: u32
+    pub status: str
+    pub status_id: u32
+    /// The save dialog: open, the chosen size, all photos, busy, and its message.
+    pub saving: bool
+    pub size: u32
+    pub every: bool
+    pub busy: bool
+    pub save_note: str
+    /// Why the app could not start.
+    pub trouble: str
+    /// The last picture asked for, so the same one is never asked for twice.
+    pub asked: str
+}
+
+pub fn State.new() -> State {
+    State {
+        photos: [], at: 0, shown: .None, comparing: false, stage: web.ResizeEvent { width: 0.0, height: 0.0, dpr: 1.0 },
+        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
+        status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, save_note: "", trouble: "", asked: ""
+    }
+}
+
+pub fn State.is_empty(s: State) -> bool { s.photos.is_empty() }
+
+/// The edit the controls show. With no photo open, a fresh one.
+pub fn State.edit(s: State) -> Edit { if s.is_empty() { Edit.fresh(1) } else { s.photos[s.at].edit } }
+
+pub fn State.find(s: State, id: u32) -> Option<u64> {
+    for i in 0..s.photos.len() { if s.photos[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The most pixels a save has, so a phone doesn't run out of memory.
+const MOST_PIXELS: f64 = 48000000.0
+
+/// A size to save at: its name and its longer side, where 0 is the photo's own.
+pub struct Output { pub name: str, pub long: u32, pub size: Size }
+
+pub fn outputs(photo: Photo) -> Vec<Output> {
+    let full = photo.full.turned(photo.edit.turns)
+    let w = full.width.to_f64()
+    let h = full.height.to_f64()
+    let long = std.f64.max(w, h)
+    let out: Vec<Output> = []
+    for (name, most) in [("Full size", 0u32), ("Large", 3000u32), ("For sharing", 1600u32)] {
+        if most > 0 && most.to_f64() >= long { continue }
+        let k = std.f64.min(1.0, std.f64.sqrt(MOST_PIXELS / (w * h)))
+        if most > 0 { k = std.f64.min(k, most.to_f64() / long) }
+        out.push(Output { name: name.clone(), long: most, size: Size { width: (w * k + 0.5).to_u32(), height: (h * k + 0.5).to_u32() } })
+    }
+    out
+}
+
+/// Where the photo's card sits on the stage, and the photo on the card, in CSS pixels.
+@derive(Copy, Eq, Show)
+pub struct Place { pub x: f64, pub y: f64, pub width: f64, pub height: f64, pub side: f64, pub inner_width: f64, pub inner_height: f64 }
+
+fn spot(room: f64, size: f64, at: f64) -> f64 {
+    if size <= room { return (room - size) / 2.0 }
+    std.f64.min(0.0, std.f64.max(room - size, room / 2.0 - size * at))
+}
+
+pub fn place(s: State) -> Option<(Place, silverhour.Frame)> {
+    let .Some(shown) = s.shown else { return .None }
+    let .Some(i) = s.find(shown.id) else { return .None }
+    let frame = silverhour.Frame.all()[if shown.plain { 0u64 } else { s.photos[i].edit.frame.to_u64() }]
+    let size = s.photos[i].preview.turned(shown.turns)
+    let pw = size.width.to_f64()
+    let ph = size.height.to_f64()
+    let short = std.f64.min(pw, ph)
+    let edges = frame.edges()
+    let side = edges[0].to_f64() * short
+    let w = pw + side * 2.0
+    let h = ph + side + edges[1].to_f64() * short
+    let gap: f64 = if s.stage.width < 700.0 { 12.0 } else { 28.0 }
+    // The button under the photo gets its own strip, unless the photo is close up.
+    let high = if s.near { s.stage.height } else { s.stage.height - 44.0 }
+    let fit = std.f64.min((s.stage.width - gap * 2.0) / w, (high - gap * 2.0) / h)
+    if fit <= 0.0 { return .None }
+    let scale = if s.near { std.f64.max(1.0 / s.stage.dpr, fit * 2.0) } else { fit }
+    .Some((Place {
+        x: spot(s.stage.width, w * scale, s.spot_x), y: spot(high, h * scale, s.spot_y), width: w * scale, height: h * scale,
+        side: side * scale, inner_width: pw * scale, inner_height: ph * scale
+    }, frame))
+}

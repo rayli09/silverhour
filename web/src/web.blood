@@ -48,18 +48,6 @@ pub fn filter_list(mut out: [u8]) -> u32 {
     give(std.bytes.of_str(text), mut out)
 }
 
-/// Lists the frames: a line each, with the side edge, the bottom edge and the card's red, green and blue, split by tabs.
-@export("frame_list")
-pub fn frame_list(mut out: [u8]) -> u32 {
-    let text = ""
-    for f in silverhour.Frame.all() {
-        let e = f.edges()
-        let c = f.card()
-        text = "${text}${e[0]}\t${e[1]}\t${c[0]}\t${c[1]}\t${c[2]}\n"
-    }
-    give(std.bytes.of_str(text), mut out)
-}
-
 /// Works out the colour table for the GPU: 33x33x33 RGBA, red fastest.
 @export("bake_table")
 pub fn bake_table(filter: u32, tweaks: [f32], mut out: [f32]) -> i32 {

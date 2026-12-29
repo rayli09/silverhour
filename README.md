@@ -22,7 +22,7 @@ Silverhour has no connection to these companies.
 
 ## Run it
 
-Silverhour is written in [Blood](https://github.com/anomalyco/blood). You need Blood 0.0.26, Clang and `wasm-ld`.
+Silverhour is written in [Blood](https://github.com/anomalyco/blood), and so is its interface, with [blood-web](https://github.com/anomalyco/blood-web). You need Blood 0.0.26, Clang and `wasm-ld`.
 
 ```sh
 web/build.sh

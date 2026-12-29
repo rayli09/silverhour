@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.26"
-    members: ["core", "web"]
+    members: ["core", "web", "app", "app/page"]
 }

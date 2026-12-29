@@ -165,6 +165,40 @@ try {
   await settled(page);
   assert.deepEqual(await look(page), press);
 
+  // The keyboard does the same, and leaves typing alone.
+  const pressed = (id) => page.getAttribute(`[data-filter=${id}]`, 'aria-pressed');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await pressed('chrome'), 'true');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.down(' ');
+  await settled(page);
+  assert.ok(await page.isVisible('#badge'));
+  await page.keyboard.up(' ');
+  await page.focus('[data-key=contrast] .value');
+  await page.keyboard.type('zr');
+  assert.equal(await page.inputValue('[data-key=contrast] .value'), 'zr');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.inputValue('[data-key=contrast] .value'), '0');
+  await page.keyboard.press('Control+e');
+  await page.waitForSelector('#save[open]');
+  await page.click('#save .quiet');
+  await page.waitForSelector('#save', { state: 'hidden' });
+
+  // A click comes closer, a drag moves the photo, and another click goes back.
+  const card = () => page.locator('#card').boundingBox(), whole = await card();
+  await page.mouse.click(whole.x + whole.width / 2, whole.y + whole.height / 2);
+  const near = await card();
+  assert.ok(near.width > whole.width * 1.9);
+  await page.mouse.move(700, 400);
+  await page.mouse.down();
+  await page.mouse.move(760, 420, { steps: 3 });
+  await page.mouse.up();
+  assert.ok(Math.abs((await card()).x - near.x - 60) < 1);
+  await page.keyboard.press('z');
+  assert.deepEqual(await card(), whole);
+  await settled(page);
+  assert.deepEqual(await look(page), press);
+
   // Each photo keeps its own edit, and exports with it.
   await page.click('.shot:nth-child(2) button');
   await settled(page);

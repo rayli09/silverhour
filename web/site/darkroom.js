@@ -23,7 +23,7 @@ async function open(file, turns, most) {
 }
 
 const jobs = {
-  about: (core) => ({ filters: core.filters(), frames: core.frames(), tile: core.grainTile() }),
+  about: (core) => ({ filters: core.filters(), tile: core.grainTile() }),
   async open(core, file, turns, sizes) {
     const out = [];
     for (const most of sizes) {

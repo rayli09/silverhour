@@ -1,0 +1,10 @@
+/// Writes the first screen into the page at build time.
+Package {
+    name: "silverhour_page"
+    version: "0.1.0"
+    src: "src"
+    entry: "silverhour_page.main"
+    caps: [.Stdio]
+    test_caps: []
+    deps: [Dep { name: "silverhour_app", source: .Path { path: ".." }, caps: [] }]
+}

@@ -1,0 +1,440 @@
+/// The page, drawn from the state.
+namespace silverhour_app
+
+fn icon(mut v: web.View<Msg>, path: str) { v.svg("0 0 20 20") { v => v.svg_path(path) } }
+
+/// A button in the header. `title` names its key.
+struct Tool { id: str, label: str, title: str, path: str, msg: Msg }
+
+@derive(Copy)
+enum Mode { Ready, Off, Hidden }
+
+fn tool(mut v: web.View<Msg>, t: Tool, mode: Mode) {
+    v.button { v =>
+        v.id(t.id)
+        v.class("tool")
+        if !t.title.is_empty() { v.title_attr(t.title) }
+        v.disabled(mode is .Off)
+        v.hidden(mode is .Hidden)
+        v.on_click(t.msg)
+        icon(mut v, t.path)
+        v.span { v => v.text(t.label) }
+    }
+}
+
+/// Text for `aria-pressed` and the like.
+fn flag(on: bool) -> str { if on { "true" } else { "false" } }
+
+/// Hundredths as a decimal, such as `-0.4`.
+pub fn decimal(n: i32) -> str {
+    let size = std.i32.abs(n)
+    let rest = size % 100
+    let tail = if rest == 0 { "" } else if rest % 10 == 0 { ".${rest / 10}" } else if rest < 10 { ".0$rest" } else { ".$rest" }
+    "${if n < 0 { "-" } else { "" }}${size / 100}$tail"
+}
+
+/// A tweak as people read it: a percentage of its highest value.
+pub fn reads(value: i32, low: i32, high: i32) -> str {
+    let n = rounded(value.to_f64() / high.to_f64() * 100.0)
+    if n > 0 && low < 0 { "+$n" } else { "$n" }
+}
+
+/// `20261228` as `2026-12-28`.
+pub fn dashed(day: u32) -> str {
+    let text = "$day"
+    if text.len() != 8 { return "" }
+    "${text[0u64..4u64]}-${text[4u64..6u64]}-${text[6u64..8u64]}"
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    draw_header(s, mut v)
+    v.main_el { v =>
+        draw_filters(s, mut v)
+        draw_stage(s, mut v)
+        v.footer { v =>
+            v.id("foot")
+            draw_tray(s, mut v)
+        }
+        draw_panel(s, mut v)
+        v.div { v =>
+            v.id("tabs")
+            v.role("tablist")
+            for (i, label) in [(0u32, "Filters"), (1u32, "Adjust"), (2u32, "Frame")] {
+                v.button { v =>
+                    v.role("tab")
+                    v.data("tab", tab_name(i))
+                    v.aria("selected", flag(s.tab == i))
+                    v.on_click(.Tab(i))
+                    v.text(label)
+                }
+            }
+        }
+    }
+    draw_save(s, mut v)
+    v.p { v =>
+        v.id("status")
+        v.role("status")
+        if !s.status.is_empty() { v.text(s.status) }
+    }
+}
+
+fn draw_header(s: State, mut v: web.View<Msg>) {
+    let (undo, redo) = if s.is_empty() { (false, false) } else { (!s.photos[s.at].past.is_empty(), !s.photos[s.at].future.is_empty()) }
+    v.header { v =>
+        v.h1 { v =>
+            v.img("logo.webp", "") { v => v.width_attr("32"); v.height_attr("32") }
+            v.text("Silverhour")
+        }
+        v.div { v =>
+            v.class("tools")
+            v.role("toolbar")
+            v.aria_label("Photo")
+            tool(mut v, Tool { id: "add", label: "Add", title: "", path: "M10 4v12M4 10h12", msg: .AddPhotos }, .Ready)
+            tool(mut v, Tool { id: "turn", label: "Rotate", title: "R", path: "M15.5 10a5.5 5.5 0 1 1-1.7-4M14.5 2.8v3.6h-3.6", msg: .Turn }, .Ready)
+            tool(mut v, Tool { id: "undo", label: "Undo", title: "Ctrl or ⌘ Z", path: "M7.5 4 4 7.5 7.5 11M4.5 7.5H12a4 4 0 0 1 0 8H8", msg: .Undo }, if undo { .Ready } else { .Off })
+            tool(mut v, Tool { id: "redo", label: "Redo", title: "Shift with undo", path: "M12.5 4 16 7.5 12.5 11M15.5 7.5H8a4 4 0 0 0 0 8h4", msg: .Redo }, if redo { .Ready } else { .Hidden })
+        }
+        v.button { v =>
+            v.id("export")
+            v.class("main")
+            v.aria("haspopup", "dialog")
+            v.on_click(.AskSave)
+            v.text("Save")
+        }
+    }
+}
+
+fn draw_filters(s: State, mut v: web.View<Msg>) {
+    let on = s.edit().filter
+    v.nav { v =>
+        v.id("filters")
+        v.aria_label("Filters")
+        let i: u32 = 0
+        for f in silverhour.filters() {
+            v.button { v =>
+                v.class("filter")
+                v.title_attr(f.note)
+                v.data("filter", f.id)
+                v.aria("pressed", flag(i == on))
+                v.on_click(.Pick(i))
+                if !f.camera.is_empty() { v.img("cameras/${f.id}.webp", "") { _ => () } }
+                v.canvas { v =>
+                    v.id("look-$i")
+                    v.width_attr("208")
+                    v.height_attr("208")
+                }
+                v.span { v =>
+                    v.strong { v => v.text(f.name) }
+                    v.text(if f.camera.is_empty() { f.note } else { "Like ${f.camera}" })
+                }
+            }
+            i += 1
+        }
+    }
+}
+
+fn draw_stage(s: State, mut v: web.View<Msg>) {
+    v.section { v =>
+        v.id("stage")
+        v.aria_label("Photo")
+        let (card, view) = match place(s) {
+            .Some((p, frame)) => {
+                let c = frame.card()
+                let paper = if frame == .None { "none" } else { "rgb(${c[0]},${c[1]},${c[2]})" }
+                ("width:${p.width}px;height:${p.height}px;transform:translate(${p.x}px,${p.y}px);background:$paper",
+                "left:${p.side}px;top:${p.side}px;width:${p.inner_width}px;height:${p.inner_height}px")
+            }
+            .None => ("visibility:hidden", "")
+        }
+        let held = match s.drag { .Some(d) => d.moved, .None => false }
+        v.div { v =>
+            v.id("card")
+            v.class(if !s.near { "" } else if held { "near held" } else { "near" })
+            v.style_attr(card)
+            v.on_pointer_down(.Press)
+            v.on_pointer_move(.Move)
+            v.on_pointer_up(.Release)
+            v.on_pointer_cancel(.Cancel)
+            v.canvas { v =>
+                v.id(SCRIPT)
+                v.role("img")
+                v.aria_label("Your photo with the filter")
+                v.style_attr(view)
+                v.hook("silverhour")
+            }
+        }
+        draw_start(s, mut v)
+        let plain = match s.shown { .Some(shown) => shown.plain, .None => false }
+        v.p { v => v.id("badge"); v.hidden(!plain); v.text("Original") }
+        v.button { v =>
+            v.id("compare")
+            v.title_attr("Space")
+            v.on_pointer_down(.CompareStart)
+            v.on_pointer_up(.CompareEnd)
+            v.on_pointer_cancel(.CompareEnd)
+            v.on(web.EVENT_FOCUS, .CompareFocus)
+            v.on(web.EVENT_BLUR, .CompareBlur)
+            v.text("Hold to see the original")
+        }
+    }
+}
+
+/// The screen before the first photo.
+fn draw_start(s: State, mut v: web.View<Msg>) {
+    v.div { v =>
+        v.id("empty")
+        if !s.trouble.is_empty() {
+            v.h2 { v => v.text("Silverhour could not start") }
+            v.p { v => v.text(s.trouble) }
+            return
+        }
+        v.div { v =>
+            v.class("start")
+            v.h2 { v => v.text("Start with a photo") }
+            v.p { v => v.text("It never leaves this device.") }
+            v.button { v =>
+                v.id("choose")
+                v.class("main")
+                v.on_click(.AddPhotos)
+                v.text("Choose photos")
+            }
+        }
+        v.h3 { v => v.text("Or try one of these") }
+        v.div { v =>
+            v.id("wall")
+            let films = silverhour.filters()
+            let i: u32 = 0
+            for one in samples() {
+                v.button { v =>
+                    v.class("sample")
+                    v.data("sample", one.id)
+                    v.data("look", "${one.filter}")
+                    v.disabled(s.trying == .Some(i))
+                    v.on_click(.Try(i))
+                    v.canvas { v =>
+                        v.width_attr("480")
+                        v.height_attr("360")
+                    }
+                    v.strong { v => v.text(one.place) }
+                    v.span { v => v.text(films[one.filter.to_u64()].name) }
+                }
+                i += 1
+            }
+        }
+    }
+}
+
+/// The open photos. One photo needs no tray.
+fn draw_tray(s: State, mut v: web.View<Msg>) {
+    v.div { v =>
+        v.id("tray")
+        v.role("listbox")
+        v.aria_label("Your photos")
+        if s.photos.len() < 2 { return }
+        for i in 0..s.photos.len() {
+            let photo = s.photos[i]
+            v.div { v =>
+                v.key("${photo.id}")
+                v.id("shot-${photo.id}")
+                v.class("shot")
+                v.button { v =>
+                    v.title_attr(photo.name)
+                    v.role("option")
+                    v.aria("selected", flag(i == s.at))
+                    v.on_click(.Open(photo.id))
+                    v.canvas { v =>
+                        v.data("photo", "${photo.id}")
+                        v.width_attr("96")
+                        v.height_attr("96")
+                        v.hook("thumb")
+                    }
+                }
+                v.button { v =>
+                    v.class("remove")
+                    v.title_attr("Remove ${photo.name}")
+                    v.on_click(.Remove(photo.id))
+                    icon(mut v, "M4 4l12 12M16 4 4 16")
+                }
+            }
+        }
+    }
+}
+
+/// Where a value sits on its track. The thumb stays inside the track, so the fill allows for that.
+fn edge(at: f64) -> str { "calc(var(--thumb) / 2 + (100% - var(--thumb)) * $at)" }
+
+fn draw_slider(s: State, edit: Edit, home: [i16; 14], one: Slider, mut v: web.View<Msg>) {
+    let value = edit.tweaks[one.tweak].to_i32()
+    let at = one.tweak.to_u32()
+    let changed = value != home[one.tweak].to_i32()
+    let easy = !one.less.is_empty()
+    v.div { v =>
+        v.class("slider${if easy { " simple" } else { "" }}${if changed { " changed" } else { "" }}")
+        v.data("key", one.key)
+        v.data("tweak", "$at")
+        v.label { v =>
+            v.attr("for", "s-${one.key}")
+            v.title_attr("Double-click to reset")
+            v.text(one.label)
+        }
+        let whole = (one.high - one.low).to_f64()
+        let from = (if one.low < 0 { 0 - one.low } else { 0i32 }).to_f64() / whole
+        let to = (value - one.low).to_f64() / whole
+        v.input { v =>
+            v.type_attr("range")
+            v.id("s-${one.key}")
+            v.attr("min", decimal(one.low))
+            v.attr("max", decimal(one.high))
+            v.attr("step", "0.01")
+            v.aria("valuetext", reads(value, one.low, one.high))
+            v.style_attr("--from:${if from == 0.0 { "0%" } else { edge(std.f64.min(from, to)) }};--to:${edge(std.f64.max(from, to))}")
+            v.value_prop(decimal(value))
+            v.on_pointer_down(.SlideHold)
+            v.on_input(.Slide(at))
+            v.on_change(.SlideHold)
+        }
+        let shown = match s.draft {
+            .Some((tweak, text)) => if tweak == one.tweak { text.clone() } else { reads(value, one.low, one.high) },
+            .None => reads(value, one.low, one.high),
+        }
+        v.input { v =>
+            v.class("value")
+            v.attr("inputmode", "decimal")
+            v.aria_label("${one.label}, value")
+            v.value_prop(shown)
+            v.on(web.EVENT_FOCUS, .TypeStart)
+            v.on(web.EVENT_BLUR, .TypeEnd)
+            v.on_input(.Type(at))
+            v.on_change(.TypeDone(at))
+        }
+        if easy {
+            v.span { v => v.text(one.less) }
+            v.span { v => v.text(one.more) }
+        }
+    }
+}
+
+fn section(mut v: web.View<Msg>, tab: u32, body: (mut web.View<Msg>) -> ()) {
+    v.section { v =>
+        v.class("section")
+        v.data("tab", tab_name(tab))
+        body(mut v)
+    }
+}
+
+fn draw_panel(s: State, mut v: web.View<Msg>) {
+    let edit = s.edit()
+    let home = tweaks_of(edit.filter)
+    v.aside { v =>
+        v.id("panel")
+        v.aria_label("Adjustments")
+        section(mut v, 1) { v => for one in simple() { draw_slider(s, edit, home, one, mut v) } }
+        section(mut v, 2) { v =>
+            v.h2 { v => v.text("Frame") }
+            v.div { v =>
+                v.class("choices")
+                for (i, name) in [(0u32, "None"), (1u32, "White"), (2u32, "Black"), (3u32, "Instant")] {
+                    v.button { v =>
+                        v.data("frame", "$i")
+                        v.aria("pressed", flag(edit.frame == i))
+                        v.on_click(.Frame(i))
+                        v.el("i") { _ => () }
+                        v.text(name)
+                    }
+                }
+            }
+            v.div { v =>
+                v.class("date")
+                v.label { v =>
+                    v.class("check")
+                    v.input { v =>
+                        v.type_attr("checkbox")
+                        v.id("dated")
+                        v.checked_prop(edit.day > 0)
+                        v.on_change(.Dated)
+                    }
+                    v.text("Date stamp")
+                }
+                v.input { v =>
+                    v.type_attr("date")
+                    v.id("day")
+                    v.aria_label("Date to print")
+                    v.hidden(edit.day == 0)
+                    v.value_prop(dashed(edit.day))
+                    v.on(web.EVENT_FOCUS, .TypeStart)
+                    v.on(web.EVENT_BLUR, .TypeEnd)
+                    v.on_change(.Day)
+                }
+            }
+        }
+        section(mut v, 1) { v =>
+            v.details { v =>
+                v.id("fine")
+                v.summary { v => v.text("Fine-tune") }
+                for one in fine() { draw_slider(s, edit, home, one, mut v) }
+            }
+            v.button { v =>
+                v.id("reset")
+                v.hidden(edit.is_plain())
+                v.on_click(.StartOver)
+                v.text("Start over")
+            }
+        }
+    }
+}
+
+fn draw_save(s: State, mut v: web.View<Msg>) {
+    v.dialog { v =>
+        v.id("save")
+        v.aria("labelledby", "save-title")
+        v.form { v =>
+            v.attr("method", "dialog")
+            v.h2 { v => v.id("save-title"); v.text("Save photo") }
+            v.fieldset { v =>
+                v.id("sizes")
+                v.legend { v => v.text("Size") }
+                if !s.is_empty() {
+                    let i: u32 = 0
+                    for one in outputs(s.photos[s.at]) {
+                        v.label { v =>
+                            v.class("size")
+                            v.input { v =>
+                                v.type_attr("radio")
+                                v.name_attr("size")
+                                v.checked_prop(s.size == i)
+                                v.on_change(.SaveSize(i))
+                            }
+                            v.text(one.name)
+                            v.small { v => v.text("${one.size.width} × ${one.size.height}") }
+                        }
+                        i += 1
+                    }
+                }
+            }
+            v.label { v =>
+                v.id("every")
+                v.class("check")
+                v.hidden(s.photos.len() < 2)
+                v.input { v =>
+                    v.type_attr("checkbox")
+                    v.checked_prop(s.every)
+                    v.on_change(.SaveEvery)
+                }
+                v.span { v => v.text("All ${s.photos.len()} photos, each with its own edit") }
+            }
+            v.p { v => v.id("save-note"); v.role("status"); v.text(s.save_note) }
+            v.div { v =>
+                v.class("row")
+                v.button { v => v.class("quiet"); v.attr("value", "cancel"); v.text("Cancel") }
+                v.button { v =>
+                    v.id("go")
+                    v.class("main")
+                    v.type_attr("button")
+                    v.disabled(s.busy)
+                    v.on_click(.Save)
+                    v.text("Save JPEG")
+                }
+            }
+        }
+    }
+}

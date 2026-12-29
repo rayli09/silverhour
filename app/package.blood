@@ -1,0 +1,13 @@
+/// The interface: what is on screen, and what each click and key does. It has no pixels; the page's script draws those.
+Package {
+    name: "silverhour_app"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "silverhour", source: .Path { path: "../core" } }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "49f7dca595840836a4edbdd2894113de9f5e3cd0", path: "pkg/web" } }
+    ]
+    ffi: Ffi { symbols: ["bw_*"] }
+}
