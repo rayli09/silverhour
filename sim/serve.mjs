@@ -5,7 +5,7 @@ const log = (...a) => fetch('/log', { method: 'POST', body: a.join(' ') }), wait
 addEventListener('error', (e) => log('error', e.message)); addEventListener('unhandledrejection', (e) => log('rejection', e.reason));
 const $ = (id) => document.getElementById(id), idle = () => !('busy' in document.body.dataset);
 const until = async (f, what) => { const t = performance.now(); while (!f()) { if (performance.now() - t > 60000) { await log('TIMEOUT', what, $('status').textContent, $('save-note').textContent); return -1; } await wait(10); } return Math.round(performance.now() - t); };
-await log('start', navigator.userAgent, 'share' in navigator, innerWidth, innerHeight);
+await log('start', location.search, performance.getEntriesByType('navigation')[0].type, navigator.userAgent, 'share' in navigator, innerWidth, innerHeight);
 await log('ready', await until(() => 'ready' in document.body.dataset, 'ready'));
 let shots = 0;
 for (const name of ['24', '42']) {
