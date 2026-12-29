@@ -77,6 +77,7 @@ main { display: grid; min-height: 0; grid-template: "shelf stage panel" minmax(0
 #card.near { cursor: grab; }
 #card.held { cursor: grabbing; }
 #view { position: absolute; display: block; }
+#mat { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .near #view { image-rendering: auto; }
 #compare { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); height: 36px; padding: 0 18px; border-radius: 99px; background: rgba(32, 32, 32, .85); color: #eee; user-select: none; -webkit-user-select: none; touch-action: none; white-space: nowrap; }
 #compare:hover { background: rgba(48, 48, 48, .9); }
@@ -227,6 +228,25 @@ summary::after { content: ""; width: 7px; height: 7px; border: solid var(--soft)
 .choices [data-frame="1"] i::before { border-width: 3px; border-color: #faf9f6; background: #777; }
 .choices [data-frame="2"] i::before { border-width: 3px; border-color: #050505; }
 .choices [data-frame="3"] i::before { width: 28px; height: 34px; border-width: 3px 3px 9px; border-color: #f4f2eb; background: #777; }
+.choices [data-frame="4"] i::before { width: 26px; height: 28px; background: #777; outline: 3px solid #faf9f6; border: 2px solid #050505; border-radius: 2px 1px 3px 1px; }
+.choices [data-frame="5"] i::before { width: 34px; height: 34px; background: radial-gradient(1.5px 1.2px, #f4f2eb 90%, transparent) 0 0 / 6.8px 6px repeat-x, radial-gradient(1.5px 1.2px, #f4f2eb 90%, transparent) 0 100% / 6.8px 6px repeat-x, linear-gradient(#050505 6px, #777 0 28px, #050505 0); }
+.choices [data-frame="6"] i::before { width: 34px; height: 34px; background: linear-gradient(#777, #777) center / 22px 15px no-repeat #ece9e0; border-radius: 2px; }
+.effects { grid-template-columns: repeat(3, 1fr); margin-bottom: 0; }
+.effects i::before { width: 44px; height: 30px; border-radius: 3px; background: #555; }
+.effects [data-effect=leak] i::before { background: radial-gradient(110% 130% at 100% 0, #fff3c8, #ffae42 22%, #f1511b 42%, rgba(200, 40, 20, .35) 62%, transparent 78%), #555; }
+.effects [data-effect=dust] i::before { background: radial-gradient(circle at 20% 30%, #fff 1.2px, transparent 1.8px), radial-gradient(circle at 72% 22%, #fff .8px, transparent 1.4px), radial-gradient(circle at 44% 66%, #fff 1px, transparent 1.6px), radial-gradient(circle at 86% 74%, #fff 1.3px, transparent 1.9px), radial-gradient(circle at 14% 82%, #fff .7px, transparent 1.3px), linear-gradient(transparent 48%, rgba(255, 255, 255, .55) 0 51%, transparent 0) 100% 0 / 60% 100% no-repeat, #555; }
+.effects [data-effect=double] i::before { background: radial-gradient(circle 10px at 37% 50%, rgba(255, 255, 255, .45) 97%, transparent), radial-gradient(circle 10px at 63% 50%, rgba(255, 255, 255, .45) 97%, transparent), #555; }
+.head { display: flex; justify-content: space-between; }
+#shuffle { height: 28px; margin: -3px -10px 0 0; padding: 0 10px; border-radius: 99px; color: var(--soft); }
+#shuffle:hover { background: var(--raised); color: var(--ink); }
+.extra { margin-top: 18px; }
+.looks { display: flex; gap: 8px; margin: -4px -4px 10px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+.looks button { flex: none; height: 47px; min-width: 47px; border-radius: var(--round); transition: box-shadow .2s; }
+.looks canvas { display: block; width: 47px; height: 47px; border-radius: var(--round); object-fit: cover; background: var(--raised); }
+.looks [aria-pressed=true] { box-shadow: 0 0 0 2px var(--gold), var(--glow); }
+#add-second { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--raised); color: var(--soft); }
+#add-second:has(span) { padding: 0 16px 0 12px; color: var(--ink); }
+#add-second:hover { color: var(--ink); }
 .choices button:hover { color: var(--ink); }
 .choices [aria-pressed=true] { color: var(--ink); }
 .choices [aria-pressed=true] i { box-shadow: 0 0 0 1.5px var(--gold), var(--glow); }
@@ -327,10 +347,23 @@ dialog .check { margin-top: 14px; }
   .slider { height: 38px; grid-template-columns: 88px minmax(0, 1fr) 46px; }
   .slider input[type=range] { height: 38px; }
   #tabs { grid-area: tabs; display: flex; background: #151516; padding: 0 8px env(safe-area-inset-bottom); }
+  .frames { display: flex; overflow-x: auto; margin: -4px -20px 10px; padding: 4px 20px; scrollbar-width: none; }
+  .frames button { flex: none; width: 70px; }
+  /* Shuffle stands next to the kinds of light, or last when there is only dust. */
+  .section[data-tab=effects] { display: flex; flex-direction: column; position: relative; padding-top: 12px; }
+  .head h2 { display: none; }
+  .head { order: 1; align-self: flex-end; }
+  .head:has(+ .effects [data-effect=leak][aria-pressed=true]) { position: absolute; right: 12px; top: 84px; }
+  #shuffle { height: 48px; margin: 0; }
+  .effects i { height: 42px; margin-bottom: 4px; }
+  .looks { margin-bottom: 0; }
+  .looks button, .looks canvas { height: 48px; min-width: 48px; }
+  .looks canvas { width: 48px; }
+  .extra { margin-top: 8px; }
   #tabs button { flex: 1; height: 48px; color: var(--faint); font-size: 15px; font-weight: 540; }
   #tabs [aria-selected=true] { color: var(--gold); }
-  body[data-tab=camera] :is(#films, #panel), body[data-tab=film] :is(#cameras, #panel), body:is([data-tab=adjust], [data-tab=frame]) #shelf { display: none; }
-  body[data-tab=adjust] .section:not([data-tab=adjust]), body[data-tab=frame] .section:not([data-tab=frame]) { display: none; }
+  body[data-tab=camera] :is(#films, #panel), body[data-tab=film] :is(#cameras, #panel), body:is([data-tab=adjust], [data-tab=effects], [data-tab=frame]) #shelf { display: none; }
+  body[data-tab=adjust] .section:not([data-tab=adjust]), body[data-tab=effects] .section:not([data-tab=effects]), body[data-tab=frame] .section:not([data-tab=frame]) { display: none; }
   input, .value { font-size: 16px; }
   .slider .value { font-size: 13px; }
   #status { bottom: 280px; }

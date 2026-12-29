@@ -1,11 +1,8 @@
-/// The date in the corner, and the card around the photo.
+/// The date in the corner.
 namespace silverhour
 
 @derive(Copy, Eq, Show)
 pub struct Date { pub year: u32, pub month: u32, pub day: u32 }
-
-/// A finished picture: straight RGBA8, left to right and top to bottom.
-pub struct Picture { pub pixels: Vec<u8>, pub width: u64, pub height: u64 }
 
 /// The lit segments of each digit, one bit each: top, upper right, lower right, bottom, lower left, upper left, middle.
 const DIGITS: [u32; 10] = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F]
@@ -72,53 +69,4 @@ pub fn Stamp.at(stamp: Stamp, x: u64, y: u64) -> f32 {
     let edge = std.num.max<f32>(1.0 / stamp.size, 0.03)
     let halo = clamp01(1.0 - near / 0.42)
     std.num.max<f32>(clamp01((0.065 - near) / edge + 0.5), halo * halo * halo * 0.2)
-}
-
-/// The card around a finished photo.
-@derive(Copy, Eq, Show)
-pub enum Frame { None, White, Black, Instant }
-
-pub fn Frame.all() -> [Frame; 4] { [.None, .White, .Black, .Instant] }
-
-/// The card's edge at the sides and top, then at the bottom, as parts of the photo's shorter side.
-pub fn Frame.edges(frame: Frame) -> [f32; 2] {
-    match frame {
-        .None => [0.0, 0.0]
-        .White => [0.055, 0.055]
-        .Black => [0.04, 0.04]
-        .Instant => [0.065, 0.24]
-    }
-}
-
-pub fn Frame.card(frame: Frame) -> [u8; 3] {
-    match frame {
-        .None => [0, 0, 0]
-        .White => [250, 249, 246]
-        .Black => [14, 13, 12]
-        .Instant => [244, 242, 235]
-    }
-}
-
-/// Puts straight RGBA8 `pixels` on their card.
-pub fn mount(pixels: [u8], width: u64, height: u64, frame: Frame) -> Picture {
-    if frame == Frame.None { return Picture { pixels: pixels.to_vec(), width, height } }
-    let short = std.num.min<u64>(width, height).to_f32()
-    let edges = frame.edges()
-    let side = (edges[0] * short + 0.5).to_u64()
-    let w = width + 2 * side
-    let h = height + side + (edges[1] * short + 0.5).to_u64()
-    let card = frame.card()
-    let out: Vec<u8> = Vec.with_capacity<u8>(w * h * 4)
-    for y in 0..h {
-        for x in 0..w {
-            if x >= side && x < side + width && y >= side && y < side + height {
-                let p = ((y - side) * width + x - side) * 4
-                for c in 0..4u64 { out.push(pixels[p + c]) }
-            } else {
-                for c in 0..3u64 { out.push(card[c]) }
-                out.push(255)
-            }
-        }
-    }
-    Picture { pixels: out, width: w, height: h }
 }

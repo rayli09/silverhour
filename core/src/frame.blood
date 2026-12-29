@@ -1,0 +1,273 @@
+/// What goes around a finished photo: card, a strip of film, a slide mount or the rough edge of a darkroom print.
+namespace silverhour
+
+/// A finished picture: straight RGBA8, left to right and top to bottom.
+pub struct Picture { pub pixels: Vec<u8>, pub width: u64, pub height: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Frame { None, White, Black, Instant, Darkroom, Strip, Slide }
+
+pub fn Frame.all() -> [Frame; 7] { [.None, .White, .Black, .Instant, .Darkroom, .Strip, .Slide] }
+
+/// A frame of 35 mm film is 24 by 36 mm, and the mount of a slide 50 by 50 mm.
+const MM: f32 = 1.0 / 24.0
+
+/// How far the frame reaches past the photo at the left, top, right and bottom, for a photo of this size.
+pub fn Frame.edges(frame: Frame, width: f32, height: f32) -> [f32; 4] {
+    let short = std.num.min<f32>(width, height)
+    let long = std.num.max<f32>(width, height)
+    match frame {
+        .None => [0.0; 4]
+        .White => [0.055 * short; 4]
+        .Black => [0.04 * short; 4]
+        .Instant => { let side = 0.065 * short; [side, side, side, 0.24 * short] }
+        .Darkroom => [0.1 * short; 4]
+        .Strip => {
+            let holes = 5.5 * MM * short
+            let gap = 1.4 * MM * short
+            if width >= height { [gap, holes, gap, holes] } else { [holes, gap, holes, gap] }
+        }
+        .Slide => {
+            // A photo that is almost square still needs a margin.
+            let side = std.num.max<f32>(long * 50.0 / 36.0, short * 1.4)
+            let x = (side - width) / 2.0
+            let y = (side - height) / 2.0
+            [x, y, x, y]
+        }
+    }
+}
+
+/// The colour of most of it.
+pub fn Frame.card(frame: Frame) -> [u8; 3] {
+    match frame {
+        .None => [0, 0, 0]
+        .White => [250, 249, 246]
+        .Black => [14, 13, 12]
+        .Instant => [244, 242, 235]
+        .Darkroom => [250, 249, 246]
+        .Strip => [15, 13, 12]
+        .Slide => [236, 233, 224]
+    }
+}
+
+/// Whether there is more to it than its colour.
+pub fn Frame.is_drawn(frame: Frame) -> bool { frame == .Darkroom || frame == .Strip || frame == .Slide }
+
+/// More pixels than this are too much for a phone.
+const MOST_ON_CARD: f32 = 70000000.0
+
+/// How much smaller a photo has to be, so that it and its frame are not too much for a phone.
+pub fn Frame.shrink(frame: Frame, width: f32, height: f32) -> f32 {
+    let edges = frame.edges(width, height)
+    let area = (width + edges[0] + edges[2]) * (height + edges[1] + edges[3])
+    if area > MOST_ON_CARD { std.f32.sqrt(MOST_ON_CARD / area) } else { 1.0 }
+}
+
+/// What is written on a frame: the film's name in the ink of its maker, and the number of the picture.
+pub struct Caption { film: Line, number: Line, after: Line, glow: [f32; 3], ink: [f32; 3], seed: u32 }
+
+pub fn Caption.of(film: u32, seed: u32) -> Caption {
+    let all = films()
+    let one = all[film.to_u64()]
+    let number = seed % 36 + 1
+    let (glow, ink): ([f32; 3], [f32; 3]) = match one.maker {
+        "Kodak" => ([246.0, 168.0, 52.0], [190.0, 44.0, 30.0])
+        "Fuji" => ([206.0, 226.0, 150.0], [24.0, 112.0, 74.0])
+        _ => ([236.0, 230.0, 214.0], [62.0, 60.0, 58.0])
+    }
+    let name = if film == 0 { "Silverhour" } else { one.name.clone() }
+    Caption { film: Line.of(name), number: Line.of("$number"), after: Line.of("${number}A"), glow, ink, seed }
+}
+
+/// A photo's frame, ready to be drawn pixel by pixel.
+@derive(Copy)
+struct Mat { frame: Frame, width: f32, height: f32, short: f32, left: f32, top: f32, card: [f32; 3] }
+
+fn over(under: [f32; 4], tone: [f32; 3], cover: f32) -> [f32; 4] {
+    if cover <= 0.0 { return under }
+    [mix(under[0], tone[0], cover), mix(under[1], tone[1], cover), mix(under[2], tone[2], cover), under[3] + (1.0 - under[3]) * cover]
+}
+
+/// How far `(x, y)` is outside a box with round corners around the origin. Inside it is less than 0.
+fn outside(x: f32, y: f32, half_w: f32, half_h: f32, round: f32) -> f32 {
+    let dx = std.f32.abs(x) - half_w + round
+    let dy = std.f32.abs(y) - half_h + round
+    let ox = std.num.max<f32>(dx, 0.0)
+    let oy = std.num.max<f32>(dy, 0.0)
+    std.f32.sqrt(ox * ox + oy * oy) + std.num.min<f32>(std.num.max<f32>(dx, dy), 0.0) - round
+}
+
+/// A letter's ink at a spot, for letters `size` pixels high.
+fn Line.ink(line: Line, x: f32, y: f32, size: f32, bold: f32) -> f32 {
+    let away = line.away(x / size, y / size)
+    if away > 1.0 { 0.0 } else { clamp01((bold - away) * size + 0.5) }
+}
+
+/// The frame at a pixel, measured from the photo's top left: a colour, and from 0 to 1 how much of the photo it hides.
+fn Mat.at(mat: Mat, caption: Caption, x: f32, y: f32) -> [f32; 4] {
+    let short = mat.short
+    let cx = x - mat.width * 0.5
+    let cy = y - mat.height * 0.5
+    let half_w = mat.width * 0.5
+    let half_h = mat.height * 0.5
+    let bare: [f32; 4] = [mat.card[0], mat.card[1], mat.card[2], 0.0]
+    match mat.frame {
+        .Darkroom => {
+            // The holder of the negative was filed out, so its rough edge prints black.
+            let out = outside(cx, cy, half_w, half_h, short * 0.004)
+            if out < short * -0.02 { return bare }
+            let t = if std.f32.abs(cx) / half_w > std.f32.abs(cy) / half_h { cy / short + (if cx > 0.0 { 10.0 } else { 20.0 }) } else { cx / short + (if cy > 0.0 { 30.0 } else { 40.0 }) }
+            let wave = drift(t * 2.3, 91, caption.seed) * 0.017 + drift(t * 11.0, 92, caption.seed) * 0.0035 + drift(t * 43.0, 93, caption.seed) * 0.002 + drift(t * 150.0, 97, caption.seed) * 0.0014
+            let rim = short * (0.007 + wave)
+            let bite = short * 0.0022 * drift(t * 45.0, 94, caption.seed)
+            let black = clamp01(out + bite + 0.5) * clamp01((rim - out) / std.num.max<f32>(short * 0.0012, 1.0) + 0.5)
+            let paper = clamp01(out + 0.5)
+            let made: [f32; 4] = [mat.card[0], mat.card[1], mat.card[2], paper]
+            over(made, [17.0, 16.0, 15.0], black)
+        }
+        .Strip => {
+            let mm = short * MM
+            let window = clamp01(outside(cx, cy, half_w, half_h, mm * 0.35) + 0.5)
+            if window <= 0.0 { return bare }
+            // Along the film, and how far past the photo.
+            let wide = mat.width >= mat.height
+            let (a, b, half) = if wide { (cx, cy, half_h) } else { (0.0 - cy, cx, half_w) }
+            let past = std.f32.abs(b) - half
+            let made: [f32; 4] = [mat.card[0], mat.card[1], mat.card[2], window]
+            if past <= 0.0 { return made }
+            let step = 4.75 * mm
+            let place = a / step
+            let near = (place - std.f32.floor(place) - 0.5) * step
+            let hole = outside(near, past - 2.1 * mm, 1.4 * mm, 0.99 * mm, 0.5 * mm)
+            made = over(made, [250.0, 249.0, 245.0], clamp01(0.5 - hole))
+            // The writing is between the holes and the edge of the film.
+            let high = 1.0 * mm
+            let start = 0.0 - (if wide { half_w } else { half_h })
+            if b < 0.0 {
+                let line = past - 3.8 * mm
+                let from_top = high - line
+                let faint = caption.film.ink(a - start - 3.0 * mm, from_top, high, 0.075)
+                made = over(made, caption.glow, faint * 0.92)
+                made = over(made, caption.glow, caption.film.ink(a - start - 23.0 * mm, from_top, high, 0.075) * 0.92)
+            } else {
+                let line = past - 3.8 * mm
+                let first = caption.number.ink(a - start - 6.0 * mm, line, high, 0.085)
+                let second = caption.after.ink(a - start - 25.0 * mm, line, high, 0.085)
+                // A pointer stands next to each number.
+                let q = (a - start - 4.2 * mm) / mm
+                let p = (a - start - 23.2 * mm) / mm
+                let v = std.f32.abs(line / mm - 0.5)
+                let tip = std.num.max<f32>(
+                    clamp01((0.5 - v - std.num.max<f32>(q, 0.0) * 0.5) * mm + 0.5) * (if q > 0.0 && q < 1.0 { 1.0 } else { 0.0 })
+                    clamp01((0.5 - v - std.num.max<f32>(p, 0.0) * 0.5) * mm + 0.5) * (if p > 0.0 && p < 1.0 { 1.0 } else { 0.0 })
+                )
+                // The bars that machines read.
+                let bar = (a - start - 11.0 * mm) / (0.42 * mm)
+                let bars = if bar >= 0.0 && bar < 22.0 && line > 0.0 && line < high {
+                    let lower = line > high * 0.52
+                    let odd = bar.to_u32() % 2 == 0
+                    if lower { if odd { 1.0 } else { 0.0 } } else if hash(bar.to_u32(), caption.seed, 95) > 0.5 { 1.0 } else { 0.0 }
+                } else { 0.0 }
+                made = over(made, caption.glow, std.num.max<f32>(std.num.max<f32>(first, second), std.num.max<f32>(tip, bars)) * 0.92)
+            }
+            made
+        }
+        .Slide => {
+            let out = outside(cx, cy, half_w, half_h, short * 0.028)
+            let window = clamp01(out + 0.5)
+            if window <= 0.0 { return bare }
+            // Card is not quite even, and it is pressed down around the window.
+            let fibre = (hash((x + 4096.0 * 4.0).to_u32() / std.num.max<u32>((short / 700.0).to_u32(), 1), (y + 4096.0 * 4.0).to_u32() / std.num.max<u32>((short / 700.0).to_u32(), 1), 96) - 0.5) * 5.0
+            let groove = bell((out - short * 0.02) / (short * 0.0045)) * 13.0
+            let lip = std.f32.exp(0.0 - std.num.max<f32>(out, 0.0) / (short * 0.004)) * 38.0
+            let tone: [f32; 3] = [mat.card[0], mat.card[1], mat.card[2]]
+            // The outer edge of the card falls away a little.
+            let rim = std.num.max<f32>(std.f32.abs(cx) - half_w - mat.left, std.f32.abs(cy) - half_h - mat.top)
+            let fall = std.f32.exp(rim / (short * 0.007)) * 26.0
+            for i in 0..3u64 { tone[i] += fibre - groove - lip - fall }
+            let made: [f32; 4] = [tone[0], tone[1], tone[2], window]
+            // The name is above the picture between two lines, the number below it.
+            let side = std.num.max<f32>(mat.width, mat.height)
+            let high = side * 0.037
+            let half = caption.film.length() * high * 0.5
+            let upper = 0.0 - half_h - mat.top * 0.5
+            made = over(made, caption.ink, caption.film.ink(cx + half, cy - upper + high * 0.5, high, 0.09) * 0.88)
+            let line = std.num.max<f32>(std.f32.abs(cy - upper) - high * 0.07, std.num.max<f32>(half + high * 1.1 - std.f32.abs(cx), std.f32.abs(cx) - side * 0.5))
+            made = over(made, caption.ink, clamp01(0.5 - line) * 0.88)
+            let low = half_h + mat.top * 0.5 - high * 0.5
+            over(made, caption.ink, caption.number.ink(cx + caption.number.length() * high * 0.5, cy - low, high, 0.09) * 0.88)
+        }
+        _ => {
+            let on = x >= 0.0 && y >= 0.0 && x < mat.width && y < mat.height
+            [mat.card[0], mat.card[1], mat.card[2], if on { 0.0 } else { 1.0 }]
+        }
+    }
+}
+
+fn Mat.of(frame: Frame, width: u64, height: u64) -> Mat {
+    let w = width.to_f32()
+    let h = height.to_f32()
+    let edges = frame.edges(w, h)
+    let card = frame.card()
+    Mat {
+        frame, width: w, height: h, short: std.num.min<f32>(w, h)
+        left: (edges[0] + 0.5).to_u64().to_f32(), top: (edges[1] + 0.5).to_u64().to_f32()
+        card: [card[0].to_f32(), card[1].to_f32(), card[2].to_f32()]
+    }
+}
+
+/// The size of a photo with its frame.
+pub fn Frame.size(frame: Frame, width: u64, height: u64) -> [u64; 2] {
+    let edges = frame.edges(width.to_f32(), height.to_f32())
+    // The mount is square, so its sides are rounded together.
+    if frame == .Slide { return [width + (edges[0] + edges[2] + 0.5).to_u64(), height + (edges[1] + edges[3] + 0.5).to_u64()] }
+    let whole: [u64; 4] = [0; 4]
+    for i in 0..4u64 { whole[i] = (edges[i] + 0.5).to_u64() }
+    [width + whole[0] + whole[2], height + whole[1] + whole[3]]
+}
+
+/// The frame alone, clear where the photo shows. The preview lays it over the photo.
+pub fn overlay(width: u64, height: u64, frame: Frame, caption: Caption) -> Picture {
+    let none: [u8; 0] = []
+    build(none, width, height, frame, caption)
+}
+
+/// Puts straight RGBA8 `pixels` in their frame.
+pub fn mount(pixels: [u8], width: u64, height: u64, frame: Frame, caption: Caption) -> Picture {
+    if frame == Frame.None { return Picture { pixels: pixels.to_vec(), width, height } }
+    build(pixels, width, height, frame, caption)
+}
+
+fn build(pixels: [u8], width: u64, height: u64, frame: Frame, caption: Caption) -> Picture {
+    let mat = Mat.of(frame, width, height)
+    let size = frame.size(width, height)
+    let left = mat.left.to_u64()
+    let top = mat.top.to_u64()
+    // Deep inside the photo no frame shows.
+    let safe = (mat.short * 0.04).to_u64() + 1
+    let out: Vec<u8> = Vec.with_capacity<u8>(size[0] * size[1] * 4)
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            let on = x >= left && x < left + width && y >= top && y < top + height
+            let p = if on { ((y - top) * width + x - left) * 4 } else { 0u64 }
+            if on && x >= left + safe && x + safe < left + width && y >= top + safe && y + safe < top + height {
+                for c in 0..4u64 { out.push(if pixels.is_empty() { 0 } else { pixels[p + c] }) }
+                continue
+            }
+            let made = mat.at(caption, x.to_f32() + 0.5 - mat.left, y.to_f32() + 0.5 - mat.top)
+            if pixels.is_empty() {
+                for c in 0..3u64 { out.push((std.f32.clamp(made[c], 0.0, 255.0) + 0.5).to_u8()) }
+                out.push(to_byte(made[3]))
+                continue
+            }
+            // Outside the photo the frame is all there is.
+            let cover = if on { made[3] } else { 1.0 }
+            for c in 0..3u64 {
+                let under = if on { pixels[p + c].to_f32() } else { made[c] }
+                out.push((std.f32.clamp(mix(under, made[c], cover), 0.0, 255.0) + 0.5).to_u8())
+            }
+            out.push(255)
+        }
+    }
+    Picture { pixels: out, width: size[0], height: size[1] }
+}

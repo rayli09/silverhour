@@ -29,7 +29,7 @@ fn develop(photo: image.Image, one: silverhour_app.Sample) -> Vec<u8> fails { si
     silverhour.bake(stock, silverhour.NO_TWEAKS, mut table)?
     let all = silverhour.cameras()
     let effects = silverhour.effects_of(all[one.camera.to_u64()], one.film)
-    silverhour.develop(mut picture.pixels, picture.width, picture.height, silverhour.Recipe { table, effects, mono, date: .None })?
+    silverhour.develop(mut picture.pixels, picture.width, picture.height, silverhour.Recipe { table, effects, mono, date: .None, flaws: silverhour.NO_FLAWS })?
     jpeg(move picture)?
 }
 

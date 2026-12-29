@@ -1,0 +1,149 @@
+/// The extras: light leaks, dust and scratches, and double exposure.
+namespace silverhour_app
+
+const MOST_SEED: u32 = 9999
+
+/// The kinds of light leak, in the core's order: an id that stays the same, and a name.
+pub fn leaks() -> [(str, str); 5] {
+    [("door", "Side"), ("corner", "Corner"), ("streak", "Streak"), ("sprocket", "Holes"), ("loading", "First frame")]
+}
+
+/// A slider for each extra. It shows when its extra is on.
+pub fn extras() -> [Slider; 3] {
+    [
+        Slider { tweak: 14, key: "leakStrength", label: "Light", low: 10, high: 100, less: "Faint", more: "Strong" }
+        Slider { tweak: 15, key: "dustAmount", label: "Dust", low: 5, high: 100, less: "A little", more: "A lot" }
+        Slider { tweak: 16, key: "blend", label: "Blend", low: 5, high: 95, less: "First", more: "Second" }
+    ]
+}
+
+fn leak(mut s: State, kind: u32) {
+    let next = s.edit()
+    next.leak = kind
+    change(mut s, next, 0)
+}
+
+fn second(mut s: State, id: u32) {
+    let next = s.edit()
+    next.second = id
+    change(mut s, next, 0)
+}
+
+/// The photos that can go on the same film as the one on screen.
+fn others(s: State) -> Vec<u32> {
+    let out: Vec<u32> = []
+    // The next photo in the tray comes first.
+    for i in 1..s.photos.len() { out.push(s.photos[(s.at + i) % s.photos.len()].id) }
+    for id in s.layers { out.push(id) }
+    out
+}
+
+/// Turns double exposure on with the next photo, or asks for one when there is no other.
+fn double(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() { return }
+    if s.edit().second > 0 || s.doubling { s.doubling = false; second(mut s, 0); return }
+    s.doubling = true
+    let all = others(s)
+    if all.is_empty() { send(mut c, "other", "") } else { second(mut s, all[0]) }
+}
+
+/// Whether some edit, or one that undo can bring back, has this as its second photo.
+fn is_second(s: State, id: u32) -> bool {
+    for photo in s.photos {
+        if photo.edit.second == id { return true }
+        for e in photo.past { if e.second == id { return true } }
+        for e in photo.future { if e.second == id { return true } }
+    }
+    false
+}
+
+fn draw_extras(s: State, edit: Edit, home: [i16; 17], mut v: web.View<Msg>) {
+    let sliders = extras()
+    let doubled = edit.second > 0 || s.doubling
+    v.div { v =>
+        v.class("head")
+        v.h2 { v => v.text("Effects") }
+        v.button { v =>
+            v.id("shuffle")
+            v.hidden(edit.leak == 0 && !edit.dusty)
+            v.title_attr("Light and dust in other places")
+            v.on_click(.Shuffle)
+            v.text("Shuffle")
+        }
+    }
+    v.div { v =>
+        v.class("choices effects")
+        for (name, label, on, msg) in [("leak", "Light leak", edit.leak > 0, Msg.Leak), ("dust", "Dust", edit.dusty, Msg.Dust), ("double", "Double", doubled, Msg.Double)] {
+            v.button { v =>
+                v.data("effect", name)
+                v.aria("pressed", flag(on))
+                v.on_click(msg)
+                v.el("i") { _ => () }
+                v.text(label)
+            }
+        }
+    }
+    if edit.leak > 0 {
+        v.div { v =>
+            v.class("extra")
+            v.key("leak")
+            v.div { v =>
+                v.class("looks")
+                v.hook("leaks")
+                v.role("group")
+                v.aria_label("Kind of light leak")
+                let i: u32 = 1
+                for (id, name) in leaks() {
+                    v.button { v =>
+                        v.data("leak", id)
+                        v.title_attr(name)
+                        v.aria_label(name)
+                        v.aria("pressed", flag(edit.leak == i))
+                        v.on_click(.LeakKind(i))
+                        v.canvas { v => v.id("leak-$i"); v.width_attr("112"); v.height_attr("112") }
+                    }
+                    i += 1
+                }
+            }
+            draw_slider(s, edit, home, sliders[0], mut v)
+        }
+    }
+    if edit.dusty {
+        v.div { v =>
+            v.class("extra")
+            v.key("dust")
+            draw_slider(s, edit, home, sliders[1], mut v)
+        }
+    }
+    if doubled {
+        v.div { v =>
+            v.class("extra")
+            v.key("double")
+            v.div { v =>
+                v.class("looks")
+                v.role("group")
+                v.aria_label("Second photo")
+                for id in others(s) {
+                    v.button { v =>
+                        v.key("second-$id")
+                        v.data("second", "$id")
+                        v.aria_label("Second photo")
+                        v.aria("pressed", flag(edit.second == id))
+                        v.on_click(.Second(id))
+                        v.canvas { v => v.data("photo", "$id"); v.width_attr("96"); v.height_attr("96"); v.hook("thumb") }
+                    }
+                }
+                v.button { v =>
+                    v.id("add-second")
+                    v.key("second-add")
+                    v.title_attr("Choose another photo")
+                    v.aria_label("Choose another photo")
+                    v.on_click(.AddSecond)
+                    icon(mut v, "M10 4v12M4 10h12")
+                    if edit.second == 0 { v.span { v => v.text("Choose a second photo") } }
+                }
+            }
+            if edit.second > 0 { draw_slider(s, edit, home, sliders[2], mut v) }
+        }
+    }
+}

@@ -25,6 +25,13 @@ pub enum Msg {
     TypeDone(u32)
     TypeEnd
     Frame(u32)
+    Leak
+    LeakKind(u32)
+    Dust
+    Shuffle
+    Double
+    Second(u32)
+    AddSecond
     Dated
     Day
     StartOver
@@ -68,7 +75,7 @@ const TIMERS: u32 = 100
 const SCRIPT: str = "view"
 
 pub fn tab_name(tab: u32) -> str {
-    match tab { 1 => "film", 2 => "adjust", 3 => "frame", _ => "camera" }
+    match tab { 1 => "film", 2 => "adjust", 3 => "effects", 4 => "frame", _ => "camera" }
 }
 
 /// Runs once, when the app starts.
@@ -185,6 +192,7 @@ fn open(mut s: State, mut c: web.Cmds<Msg>, at: u64) {
     s.near = false
     s.cropping = .None
     s.draft = .None
+    s.doubling = false
     reveal(mut c, "#shot-${s.photos[at].id}")
     reveal(mut c, "#cameras [data-camera=${silverhour.cameras()[s.photos[at].edit.camera.to_u64()].id}]")
 }
@@ -196,7 +204,8 @@ fn remove(mut s: State, mut c: web.Cmds<Msg>, id: u32) {
     let .Some(at) = s.find(id) else { return }
     s.cropping = .None
     let _ = s.photos.remove(at) catch { NotFound { .. } => return }
-    send(mut c, "forget", "$id")
+    // It may still be the second photo of a double exposure.
+    if is_second(s, id) { s.layers.push(id) } else { send(mut c, "forget", "$id") }
     let left = s.photos.len()
     if at < s.at { s.at -= 1 } else if at == s.at { s.near = false }
     if s.at >= left { s.at = if left == 0 { 0u64 } else { left - 1 } }
@@ -220,18 +229,20 @@ fn ask_save(mut s: State, mut c: web.Cmds<Msg>) {
     send(mut c, "dialog", "open")
 }
 
-/// One edit for the script: photo, look, turns, the crop's five numbers, camera, film, day, frame, then the tweaks.
+/// One edit for the script: photo, look, turns, the crop's five numbers, camera, film, day, frame,
+/// light leak, seed, second photo, then the tweaks.
 fn line_of(photo: Photo, look: Look) -> str {
     let e = photo.edit
     let code: u32 = 0
     match look {
         .Finished => (),
         .Original => { e = Edit { turns: e.turns, crop: e.crop, ..Edit.fresh(0, 0) }; code = 1 }
-        // Dark corners and the date belong to the finished picture.
-        .Whole => { e.crop = Crop.whole(); e.day = 0; e.tweaks[13] = 0; code = 2 }
+        // Dark corners, the date and the extras belong to the finished picture.
+        .Whole => { e.crop = Crop.whole(); e.day = 0; e.tweaks[13] = 0; e.leak = 0; e.dusty = false; e.second = 0; code = 2 }
     }
     let crop = e.crop
-    let line = "${photo.id} $code ${e.turns} ${crop.tilt} ${crop.x} ${crop.y} ${crop.width} ${crop.height} ${e.camera} ${e.film} ${e.day} ${e.frame}"
+    let line = "${photo.id} $code ${e.turns} ${crop.tilt} ${crop.x} ${crop.y} ${crop.width} ${crop.height} ${e.camera} ${e.film} ${e.day} ${e.frame} ${e.leak} ${e.seed} ${e.second}"
+    if !e.dusty { e.tweaks[15] = 0 }
     for t in e.tweaks { line = "$line $t" }
     line
 }
@@ -324,6 +335,13 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
         }
         .TypeEnd => { s.focus = .Page; s.draft = .None }
         .Frame(frame) => { let next = s.edit(); next.frame = frame; change(mut s, next, 0) }
+        .Leak => leak(mut s, if s.edit().leak == 0 { 1u32 } else { 0u32 }),
+        .LeakKind(kind) => leak(mut s, kind),
+        .Dust => { let next = s.edit(); next.dusty = !next.dusty; change(mut s, next, 0) }
+        .Shuffle => { let next = s.edit(); next.seed = (next.seed + 1) % (MOST_SEED + 1); change(mut s, next, 0) }
+        .Double => double(mut s, mut c),
+        .Second(id) => second(mut s, id),
+        .AddSecond => { send(mut c, "other", ""); return false }
         .Dated => if !s.is_empty() {
             let next = s.edit()
             next.day = if next.day == 0 { s.photos[s.at].taken } else { 0u32 }
@@ -472,7 +490,7 @@ fn next_film(mut s: State) {
     for i in 0..rack.len() { if rack[i] == e.film { load(mut s, rack[(i + 1) % rack.len()]); return } }
 }
 
-fn own_tweaks(s: State) -> [i16; 14] { tweaks_of(s.edit().camera, s.edit().film) }
+fn own_tweaks(s: State) -> [i16; 17] { tweaks_of(s.edit().camera, s.edit().film) }
 
 fn takes(camera: u32, film: u32) -> bool {
     for f in silverhour.cameras()[camera.to_u64()].films { if f == film { return true } }
@@ -494,14 +512,20 @@ fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
             let given = parts[5].split(" ")
             let camera = number(given, 0)
             let edit = if given.len() == 2 && camera.to_u64() < silverhour.cameras().len() && takes(camera, number(given, 1)) {
-                Edit.fresh(camera, number(given, 1))
-            } else if s.serving is .Some(one) { one.edit } else { Edit.fresh(s.edit().camera, s.edit().film) }
+                Edit { seed: number(parts, 0), ..Edit.fresh(camera, number(given, 1)) }
+            } else {
+                // Each photo gets its own leaks and dust.
+                let own = Edit { seed: number(parts, 0), ..Edit.fresh(s.edit().camera, s.edit().film) }
+                if s.serving is .Some(one) { own.cooked(one.edit) } else { own }
+            }
             s.photos.push(Photo {
                 id: number(parts, 0), name: parts[6].clone(), full: Size { width: number(parts, 1), height: number(parts, 2) }, taken: number(parts, 3), edit,
                 past: [], future: [], run: 0
             })
             if parts[4] == "1" { open(mut s, mut c, s.photos.len() - 1) }
         }
+        // A photo was opened to go on the same film as this one.
+        "layer" => { s.layers.push(number(parts, 0)); second(mut s, number(parts, 0)) }
         "given" => receive(mut s, mut c, port.data),
         // The kept recipes, one on each line.
         "kept" => {

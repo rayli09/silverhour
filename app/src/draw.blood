@@ -62,7 +62,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.div { v =>
             v.id("tabs")
             v.role("tablist")
-            for (i, label) in [(0u32, "Camera"), (1u32, "Film"), (2u32, "Adjust"), (3u32, "Frame")] {
+            for (i, label) in [(0u32, "Camera"), (1u32, "Film"), (2u32, "Adjust"), (3u32, "Effects"), (4u32, "Frame")] {
                 v.button { v =>
                     v.role("tab")
                     v.data("tab", tab_name(i))
@@ -187,12 +187,13 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
     v.section { v =>
         v.id("stage")
         v.aria_label("Photo")
+        let drawn = match place(s) { .Some((_, frame)) => frame.is_drawn(), .None => false }
         let (card, view) = match place(s) {
             .Some((p, frame)) => {
                 let c = frame.card()
                 let paper = if frame == .None { "none" } else { "rgb(${c[0]},${c[1]},${c[2]})" }
                 ("width:${p.width}px;height:${p.height}px;transform:translate(${p.x}px,${p.y}px);background:$paper",
-                "left:${p.side}px;top:${p.side}px;width:${p.inner_width}px;height:${p.inner_height}px")
+                "left:${p.left}px;top:${p.top}px;width:${p.inner_width}px;height:${p.inner_height}px")
             }
             .None => ("visibility:hidden", "")
         }
@@ -213,6 +214,11 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
                 v.aria_label("Your photo on the film")
                 v.style_attr(view)
                 v.hook("silverhour")
+            }
+            v.canvas { v =>
+                v.id("mat")
+                v.aria("hidden", "true")
+                v.hidden(!drawn)
             }
             if whole { draw_box(s.edit().crop, mut v) }
         }
@@ -443,7 +449,7 @@ fn draw_tray(s: State, mut v: web.View<Msg>) {
 /// Where a value sits on its track. The thumb stays inside the track, so the fill allows for that.
 fn edge(at: f64) -> str { "calc(var(--thumb) / 2 + (100% - var(--thumb)) * $at)" }
 
-fn draw_slider(s: State, edit: Edit, home: [i16; 14], one: Slider, mut v: web.View<Msg>) {
+fn draw_slider(s: State, edit: Edit, home: [i16; 17], one: Slider, mut v: web.View<Msg>) {
     let value = edit.tweaks[one.tweak].to_i32()
     let at = one.tweak.to_u32()
     let changed = value != home[one.tweak].to_i32()
@@ -510,11 +516,12 @@ fn draw_panel(s: State, mut v: web.View<Msg>) {
         v.aria_label("Adjustments")
         if s.cropping is .Some(now) { draw_trim(s, now, mut v); return }
         section(mut v, 2) { v => for one in simple() { draw_slider(s, edit, home, one, mut v) } }
-        section(mut v, 3) { v =>
+        section(mut v, 3) { v => draw_extras(s, edit, home, mut v) }
+        section(mut v, 4) { v =>
             v.h2 { v => v.text("Frame") }
             v.div { v =>
-                v.class("choices")
-                for (i, name) in [(0u32, "None"), (1u32, "White"), (2u32, "Black"), (3u32, "Instant")] {
+                v.class("choices frames")
+                for (i, name) in [(0u32, "None"), (1u32, "White"), (2u32, "Black"), (3u32, "Instant"), (4u32, "Darkroom"), (5u32, "Film strip"), (6u32, "Slide")] {
                     v.button { v =>
                         v.data("frame", "$i")
                         v.aria("pressed", flag(edit.frame == i))

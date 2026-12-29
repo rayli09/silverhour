@@ -7,15 +7,25 @@ const LONGEST_NAME: u64 = 160
 /// The photo's own parts of `edit`, its crop and date, mean nothing here.
 pub struct Recipe { pub name: str, pub edit: Edit }
 
-/// The same photo, with the camera, film and settings of a recipe.
-pub fn Edit.cooked(e: Edit, recipe: Edit) -> Edit { Edit { turns: e.turns, crop: e.crop, day: e.day, ..recipe } }
+/// The same photo, with the camera, film and settings of a recipe. A double exposure stays with its photo.
+pub fn Edit.cooked(e: Edit, recipe: Edit) -> Edit {
+    let next = Edit { turns: e.turns, crop: e.crop, day: e.day, second: e.second, ..recipe }
+    next.tweaks[16] = e.tweaks[16]
+    if !recipe.is_flawed() { next.seed = e.seed }
+    next
+}
 
-fn frame_id(frame: u32) -> str { match frame { 1 => "white", 2 => "black", 3 => "instant", _ => "none" } }
+/// Whether light or dust got to the film, so that it matters where.
+fn Edit.is_flawed(e: Edit) -> bool { e.leak > 0 || e.dusty }
+
+fn frame_id(frame: u32) -> str { match frame { 1 => "white", 2 => "black", 3 => "instant", 4 => "darkroom", 5 => "strip", 6 => "slide", _ => "none" } }
 
 fn all_sliders() -> Vec<Slider> {
     let all: Vec<Slider> = []
     for one in simple() { all.push(one.clone()) }
     for one in fine() { all.push(one.clone()) }
+    // The second photo of a double exposure can't travel in a link, so its slider doesn't either.
+    for one in extras() { if one.key != "blend" { all.push(one.clone()) } }
     all
 }
 
@@ -27,6 +37,9 @@ pub fn recipe_text(name: str, e: Edit) -> str {
     if e.frame != frame_of(e.camera) { text = "$text&frame=${frame_id(e.frame)}" }
     let home = tweaks_of(e.camera, e.film)
     for one in all_sliders() { if e.tweaks[one.tweak] != home[one.tweak] { text = "$text&${one.key}=${e.tweaks[one.tweak]}" } }
+    if e.leak > 0 { text = "$text&leak=${leaks()[e.leak.to_u64() - 1].0}" }
+    if e.dusty { text = "$text&dust=1" }
+    if e.is_flawed() { text = "$text&seed=${e.seed}" }
     "$text&name=${name.replace("\n", " ").trim()}"
 }
 
@@ -47,6 +60,10 @@ pub fn recipe_from(text: str) -> Option<Recipe> {
         let n = std.num.parse_f64(field(fields, one.key)) catch { std.Malformed { .. } => continue }
         if n >= -1000.0 && n <= 1000.0 { edit.tweaks[one.tweak] = std.num.clamp(rounded(n), one.low, one.high).to_i16() }
     }
+    let kinds = leaks()
+    for i in 0..kinds.len() { if kinds[i].0 == field(fields, "leak") { edit.leak = i.to_u32() + 1 } }
+    edit.dusty = field(fields, "dust") == "1"
+    edit.seed = std.num.min<u64>(std.num.parse_u64(field(fields, "seed")) ?? 0, MOST_SEED.to_u64()).to_u32()
     .Some(Recipe { name: name.trim(), edit })
 }
 
@@ -78,9 +95,15 @@ pub fn recipe_of(e: Edit) -> (str, str) {
     let home = tweaks_of(e.camera, e.film)
     let changes = ""
     for one in all_sliders() {
-        if e.tweaks[one.tweak] == home[one.tweak] { continue }
+        // The extras come last, and only the ones that are on.
+        if e.tweaks[one.tweak] == home[one.tweak] || one.tweak >= 14 { continue }
         let comma = if changes.is_empty() { "" } else { ", " }
         changes = "$changes$comma${one.label} ${reads(e.tweaks[one.tweak].to_i32(), one.low, one.high)}"
+    }
+    for (on, what, tweak) in [(e.leak > 0, "Light leak", 14u64), (e.dusty, "Dust", 15u64), (e.second > 0, "Double exposure", 16u64)] {
+        if !on { continue }
+        let much = if e.tweaks[tweak] == home[tweak] { "" } else { " ${e.tweaks[tweak]}" }
+        changes = "$changes${if changes.is_empty() { "" } else { ", " }}$what$much"
     }
     (name, changes)
 }
@@ -159,7 +182,11 @@ fn cook(mut s: State, mut c: web.Cmds<Msg>, recipe: Recipe) {
 fn cook_all(mut s: State, mut c: web.Cmds<Msg>) {
     if s.is_empty() { return }
     let recipe = s.edit()
-    for i in 0..s.photos.len() { s.photos[i].change(s.photos[i].edit.cooked(recipe), 0) }
+    for i in 0..s.photos.len() {
+        // The same dust on every photo would give it away.
+        let own = s.photos[i].edit.seed
+        s.photos[i].change(Edit { seed: own, ..s.photos[i].edit.cooked(recipe) }, 0)
+    }
     send(mut c, "book", "close")
     say(mut s, mut c, "Used on all ${s.photos.len()} photos")
 }

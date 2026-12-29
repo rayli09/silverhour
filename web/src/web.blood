@@ -8,8 +8,9 @@ const OK: i32 = 0
 const BAD_FILM: i32 = 1
 const BAD_SIZE: i32 = 2
 
-/// Strength, exposure, warmth, tint, contrast, highlights, shadows, saturation, fade; then grain, grain size, halation, mist, vignette.
-const TWEAKS: u64 = 14
+/// Strength, exposure, warmth, tint, contrast, highlights, shadows, saturation, fade; then grain, grain size, halation, mist,
+/// vignette; then how strong a light leak is, how much dust there is, and how much a second photo shows.
+const TWEAKS: u64 = 17
 
 fn colour_of(t: [f32]) -> silverhour.Tweaks {
     silverhour.Tweaks {
@@ -19,6 +20,10 @@ fn colour_of(t: [f32]) -> silverhour.Tweaks {
 
 fn effects_of(t: [f32]) -> silverhour.Effects {
     silverhour.Effects { grain: t[9], grain_size: t[10], halation: t[11], mist: t[12], vignette: t[13] }
+}
+
+fn flaws_of(film: u32, t: [f32], leak: u32, seed: u32) -> silverhour.Flaws {
+    silverhour.Flaws { leak, leak_strength: t[14], dust: t[15], dark: silverhour.is_slide(film), back: silverhour.is_instant(film), seed }
 }
 
 fn date_of(day: u32) -> Option<silverhour.Date> {
@@ -34,7 +39,7 @@ fn give(bytes: [u8], mut out: [u8]) -> u32 {
 }
 
 /// Lists every film in every camera that takes it, a line each: the camera's place, the film's place, `mono` or `color`,
-/// and the five effects, split by tabs. A camera's first line is the film it comes with.
+/// `slide` or `print`, and the five effects, split by tabs. A camera's first line is the film it comes with.
 @export("camera_list")
 pub fn camera_list(mut out: [u8]) -> u32 {
     let text = ""
@@ -42,7 +47,7 @@ pub fn camera_list(mut out: [u8]) -> u32 {
     for camera in silverhour.cameras() {
         for film in camera.films {
             let fx = silverhour.effects_of(camera, film)
-            text = "${text}$place\t$film\t${if is_mono(film) { "mono" } else { "color" }}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
+            text = "${text}$place\t$film\t${if is_mono(film) { "mono" } else { "color" }}\t${if silverhour.is_slide(film) { "slide" } else { "print" }}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
         }
         place += 1
     }
@@ -82,6 +87,58 @@ pub fn glow_map(pixels: [u8], width: u32, height: u32, mut out: [f32]) -> i32 {
     OK
 }
 
+/// The light a leak adds, as a map like the glow's. Its size follows the photo's in the same way.
+@export("leak_light")
+pub fn leak_light(film: u32, leak: u32, seed: u32, width: u32, height: u32, mut out: [f32]) -> i32 {
+    let map = silverhour.leak_map(leak, seed, silverhour.is_instant(film), width.to_u64(), height.to_u64())
+    if map.texels.len() != out.len() { return BAD_SIZE }
+    for i in 0..out.len() { out[i] = map.texels[i] }
+    OK
+}
+
+/// How much of each pixel dust covers, a byte for each.
+@export("dust_cover")
+pub fn dust_cover(width: u32, height: u32, seed: u32, amount: f32, mut out: [u8]) -> i32 {
+    if out.len() != width.to_u64() * height.to_u64() { return BAD_SIZE }
+    silverhour.dust_mask(mut out, width.to_u64(), height.to_u64(), seed, amount)
+    OK
+}
+
+/// Puts a second photo on the first. Both have the same size.
+@export("expose_twice")
+pub fn expose_twice(mut pixels: [u8], second: [u8], blend: f32) -> i32 {
+    try { silverhour.expose(mut pixels, second, blend)?; OK } catch { silverhour.DevelopError.WrongSize { .. } => BAD_SIZE }
+}
+
+/// How big a photo is in its frame: writes the width and height, or nothing for a frame there isn't.
+@export("frame_size")
+pub fn frame_size(width: u32, height: u32, frame: u32, mut out: [u32]) -> i32 {
+    let frames = silverhour.Frame.all()
+    if frame.to_u64() >= frames.len() { return BAD_SIZE }
+    let size = frames[frame.to_u64()].size(width.to_u64(), height.to_u64())
+    out[0] = size[0].to_u32()
+    out[1] = size[1].to_u32()
+    OK
+}
+
+/// The frame alone, clear where the photo shows, as RGBA8 of the size from `frame_size`.
+@export("frame_overlay")
+pub fn frame_overlay(width: u32, height: u32, frame: u32, film: u32, seed: u32, mut out: [u8]) -> i32 {
+    let frames = silverhour.Frame.all()
+    if frame.to_u64() >= frames.len() || film.to_u64() >= silverhour.films().len() { return BAD_SIZE }
+    let made = silverhour.overlay(width.to_u64(), height.to_u64(), frames[frame.to_u64()], silverhour.Caption.of(film, seed))
+    if give(made.pixels.view_of(), mut out) == 0 { return BAD_SIZE }
+    OK
+}
+
+/// How much smaller a photo has to be saved, so that a phone can hold it and its frame.
+@export("frame_shrink")
+pub fn frame_shrink(width: u32, height: u32, frame: u32) -> f32 {
+    let frames = silverhour.Frame.all()
+    if frame.to_u64() >= frames.len() { return 1.0 }
+    frames[frame.to_u64()].shrink(width.to_f32(), height.to_f32())
+}
+
 /// Where the date falls: writes left, top, right and bottom, and returns 0 when it doesn't fit the photo.
 @export("stamp_box")
 pub fn stamp_box(width: u32, height: u32, day: u32, mut out: [u32]) -> u32 {
@@ -105,17 +162,17 @@ pub fn stamp_mask(width: u32, height: u32, day: u32, mut out: [u8]) -> i32 {
     OK
 }
 
-fn recipe_of(film: u32, tweaks: [f32], day: u32) -> Option<silverhour.Recipe> {
-    if film.to_u64() >= silverhour.films().len() || tweaks.len() != TWEAKS { return .None }
+fn recipe_of(film: u32, tweaks: [f32], day: u32, leak: u32, seed: u32) -> Option<silverhour.Recipe> {
+    if film.to_u64() >= silverhour.films().len() || tweaks.len() != TWEAKS || leak > silverhour.LEAKS { return .None }
     let table: Vec<f32> = Vec.with_capacity<f32>(silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4)
     for _ in 0..silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4 { table.push(0.0) }
     let stock = silverhour.stock_of(film)
     try { silverhour.bake(stock, colour_of(tweaks), mut table)? } catch { silverhour.DevelopError.WrongSize { .. } => return .None }
-    .Some(silverhour.Recipe { table, effects: effects_of(tweaks), mono: is_mono(film), date: date_of(day) })
+    .Some(silverhour.Recipe { table, effects: effects_of(tweaks), mono: is_mono(film), date: date_of(day), flaws: flaws_of(film, tweaks, leak, seed) })
 }
 
-fn develop_in_place(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
-    let .Some(recipe) = recipe_of(film, tweaks, day) else { return BAD_FILM }
+fn develop_in_place(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, leak: u32, seed: u32) -> i32 {
+    let .Some(recipe) = recipe_of(film, tweaks, day, leak, seed) else { return BAD_FILM }
     try { silverhour.develop(mut pixels, width.to_u64(), height.to_u64(), recipe)?; OK } catch {
         silverhour.DevelopError.WrongSize { .. } => BAD_SIZE
     }
@@ -123,16 +180,16 @@ fn develop_in_place(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, heig
 
 /// Develops a photo in place, without a frame. The preview has to look like this.
 @export("develop_photo")
-pub fn develop_photo(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
-    develop_in_place(film, tweaks, mut pixels, width, height, day)
+pub fn develop_photo(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, leak: u32, seed: u32) -> i32 {
+    develop_in_place(film, tweaks, mut pixels, width, height, day, leak, seed)
 }
 
-fn send(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: u32, frame: u32) -> u32 {
+fn send(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: u32, frame: u32, leak: u32, seed: u32) -> u32 {
     let frames = silverhour.Frame.all()
     let size = width.to_u64() * height.to_u64() * 4
     if frame.to_u64() >= frames.len() || size > room.len() { return 0 }
-    if develop_in_place(film, tweaks, mut room[0..size], width, height, day) != OK { return 0 }
-    let done = silverhour.mount(room[0..size], width.to_u64(), height.to_u64(), frames[frame.to_u64()])
+    if develop_in_place(film, tweaks, mut room[0..size], width, height, day, leak, seed) != OK { return 0 }
+    let done = silverhour.mount(room[0..size], width.to_u64(), height.to_u64(), frames[frame.to_u64()], silverhour.Caption.of(film, seed))
     let jpeg: Vec<u8> = try { image.jpeg_encode(image.Image { w: done.width.to_u32(), h: done.height.to_u32(), pixels: done.pixels }, JPEG_QUALITY)? } catch {
         image.Error.Malformed => return 0
         image.Error.Unsupported => return 0
@@ -144,6 +201,6 @@ fn send(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: 
 /// Develops and frames the photo at the start of `room`, writes it over it as a JPEG, and returns its length, or 0 when
 /// it could not. Using the same room saves memory. `day` is `yyyymmdd`, or 0 for no date.
 @export("export_photo")
-pub fn export_photo(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: u32, frame: u32) -> u32 {
-    send(film, tweaks, mut room, width, height, day, frame)
+pub fn export_photo(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: u32, frame: u32, leak: u32, seed: u32) -> u32 {
+    send(film, tweaks, mut room, width, height, day, frame, leak, seed)
 }

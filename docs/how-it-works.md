@@ -2,12 +2,22 @@
 
 ## How a photo is developed
 
-1. **Light.** The photo becomes linear light. Halation, mist, the vignette and the printed date are light too, so the film reacts to them.
+1. **Light.** The photo becomes linear light. Halation, mist, the vignette and the printed date are light too, so the film reacts to them. So are light leaks, and the second photo of a double exposure.
 2. **Film.** The photo is first taken back to roughly the light the camera saw, because phones and cameras add contrast to what they save. Three layers each take in their part of it, hold each other back, and turn darker along their own curves. A negative is then printed on paper, which has curves of its own. Slides and instant film skip that step. The last sum is the dyes: how much light they let through at sixteen wavelengths, and what colour that is.
 3. **Print.** Contrast, highlights, shadows, saturation and fade work on the result.
 4. **Grain.** Soft clumps, partly shared between the layers. How strong they are at each colour comes from the density of the film and the contrast of its paper, at the strength real scans show. They scale with the photo, so a preview and a full-size export match.
+5. **Dust and frame.** Dust, hairs and scratches lie on the finished picture, and the frame goes around it.
 
 Steps 2 and 3, and the strength of the grain, are worked out once for a 33×33×33 table, which the preview and the export both read.
+
+## Effects and frames
+
+- **Light leaks** (`leak.blood`) are a soft map of extra light, added before the film sees it. Light mostly gets in through the back of the film, where red comes through first, so a leak is red at its edge and turns orange, yellow and white where it is strong. Each film does that in its own way. Instant film has a black back, so its leaks are paler. The five kinds are the camera's door, a corner, a slit, the holes along the film's edge, and the start of the roll.
+- **Double exposure** (`double.blood`) adds the light of two photos, each exposed for less time. The second photo shows most where the first is dark, as it does in a camera.
+- **Dust** (`dust.blood`) is white on films that are printed, because dust on a negative holds light back, and dark on slides. Scratches run along the film, the way it is wound.
+- **Frames** (`frame.blood`) use the real sizes of 35 mm film: a hole every 4.75 mm, and a slide mount of 50 by 50 mm around a picture of 24 by 36.
+
+The shapes are drawn by us and set by eye. A seed, one number for each photo, decides where leaks and dust fall, so a preview, an export and a shared recipe show the same.
 
 ## Where the films come from
 

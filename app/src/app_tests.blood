@@ -36,7 +36,7 @@ test "a slider drag undoes as one step" {
     let _ = act(mut s, .Undo, "")
     assert s.edit().tweaks[1] == 50
     let _ = act(mut s, .Undo, "")
-    assert s.edit() == silverhour_app.Edit.fresh(1, 1)
+    assert s.edit().is_plain()
     let _ = act(mut s, .Redo, "")
     assert s.edit().tweaks[1] == 50
 }
@@ -62,7 +62,7 @@ test "a new camera brings its lens, film and frame, and keeps what a person set"
     let _ = act(mut s, .Pick(2), "")
     assert s.edit().frame == 1
     let _ = act(mut s, .StartOver, "")
-    assert s.edit() == silverhour_app.Edit.fresh(2, 2)
+    assert s.edit().is_plain() && s.edit().camera == 2 && s.edit().film == 2 && s.edit().frame == 0
 }
 
 test "typed values are read as percentages and kept in range" {
@@ -107,7 +107,7 @@ test "removing photos keeps the right one open" {
 
 test "a picture is asked for once" {
     let s = with_photo()
-    assert act(mut s, .Pick(3), "").contains("draw\n1 0 0 0 0 0 100000 100000 3 9 0 0 100 ")
+    assert act(mut s, .Pick(3), "").contains("draw\n1 0 0 0 0 0 100000 100000 3 9 0 0 0 1 0 100 ")
     assert !act(mut s, .Pick(3), "").contains("draw")
     assert !act(mut s, .Tab(1), "").contains("draw")
 }
@@ -121,7 +121,7 @@ test "sizes to save at follow the turn, and names the film" {
     assert sizes[1].size.height == 3000
     assert silverhour_app.save_name(s.photos[0]) == "sea.side-gold-200.jpg"
     let _ = act(mut s, .SaveSize(2), "")
-    assert act(mut s, .Save, "").contains("save\n1600\n1 0 1 0 0 0 100000 100000 1 1 0 0 100 ")
+    assert act(mut s, .Save, "").contains("save\n1600\n1 0 1 0 0 0 100000 100000 1 1 0 0 0 1 0 100 ")
     assert s.busy
     // A second press waits for the first.
     assert !act(mut s, .Save, "").contains("save\n")
@@ -324,4 +324,59 @@ test "a recipe from a link goes to every photo opened with it, and not to later 
     assert s.photos[0].edit.tweaks[2] == 30 && s.photos[1].edit.tweaks[2] == 30
     assert s.photos[1].edit.film == 6
     assert s.photos[2].edit.tweaks[2] == 0
+}
+
+test "effects turn on and off, and shuffling moves them" {
+    let s = with_photo()
+    assert act(mut s, .Leak, "").contains(" 1 1 0 100 ")
+    assert act(mut s, .LeakKind(4), "").contains(" 4 1 0 100 ")
+    assert act(mut s, .Shuffle, "").contains(" 4 2 0 100 ")
+    // Dust that is off is sent as none.
+    assert act(mut s, .Tilt, "").is_empty()
+    assert act(mut s, .Dust, "").contains(" 60 40 50|")
+    assert act(mut s, .Dust, "").contains(" 60 0 50|")
+    let _ = act(mut s, .Leak, "")
+    assert s.edit().is_plain()
+}
+
+test "a double exposure takes the next photo, and keeps it when that one is closed" {
+    let s = with_photo()
+    // With one photo open it asks for another.
+    assert act(mut s, .Double, "").contains("other\n")
+    assert s.edit().second == 0
+    let _ = hear(mut s, "layer", "7")
+    assert s.edit().second == 7 && s.photos.len() == 1
+    let _ = act(mut s, .Double, "")
+    assert s.edit().second == 0
+    let _ = hear(mut s, "opened", "8\n900\n600\n20200101\n0\n\nb.png")
+    let _ = act(mut s, .Double, "")
+    assert s.edit().second == 8
+    assert !act(mut s, .Remove(8), "").contains("forget")
+    assert s.edit().second == 8
+    let _ = act(mut s, .Undo, "")
+    assert s.edit().second == 0
+    // The crop screen shows the photo alone.
+    let _ = act(mut s, .Redo, "")
+    assert act(mut s, .CropStart, "").contains(" 0 0 1 0 100 ")
+}
+
+test "leaks and dust travel in a recipe, a second photo does not" {
+    let s = with_photo()
+    let _ = act(mut s, .LeakKind(4), "")
+    let _ = act(mut s, .Slide(14), "0.8")
+    let _ = act(mut s, .Dust, "")
+    let _ = act(mut s, .Frame(5), "")
+    let _ = hear(mut s, "layer", "7")
+    let text = silverhour_app.recipe_text("Old", s.edit())
+    assert text == "camera=instamatic&film=gold-200&frame=strip&leakStrength=80&leak=sprocket&dust=1&seed=1&name=Old"
+    let .Some(one) = silverhour_app.recipe_from(text) else { assert false; return }
+    assert one.edit.leak == 4 && one.edit.dusty && one.edit.seed == 1 && one.edit.second == 0 && one.edit.frame == 5
+    assert s.edit().cooked(one.edit) == s.edit()
+    let (_, changes) = silverhour_app.recipe_of(s.edit())
+    assert changes == "Light leak 80, Dust, Double exposure"
+    // Any seed a link brings is one the app can count on from.
+    let .Some(odd) = silverhour_app.recipe_from("camera=gr&film=tri-x-400&dust=1&seed=99999999999") else { assert false; return }
+    assert odd.edit.seed == 9999
+    // A recipe without them leaves a photo its own places.
+    assert silverhour_app.Edit { seed: 5, ..s.edit() }.cooked(silverhour_app.Edit.fresh(2, 2)).seed == 5
 }

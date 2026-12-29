@@ -1,0 +1,101 @@
+/// Light leaks: light that got to the film without going through the lens. It is added as light, so each film turns it
+/// into its own colours. It mostly comes through the back of the film, which lets red through first. Instant film has a
+/// black back, so there it comes from the front and is paler.
+namespace silverhour
+
+/// How many kinds of leak there are. A leak is a number from 1 to this, and 0 is none.
+pub const LEAKS: u32 = 5
+/// The shorter side of a leak map. Leaks are soft, so more would not show.
+const LEAK_SIDE: u64 = 320
+
+/// Random numbers from 0 to 1 that slide into each other, one for each whole `t`.
+fn drift(t: f32, layer: u32, seed: u32) -> f32 {
+    let from = std.num.max<f32>(t + 64.0, 0.0)
+    let i = from.to_u32()
+    let u = from - i.to_f32()
+    mix(hash(i, seed, layer), hash(i + 1, seed, layer), u * u * (3.0 - 2.0 * u))
+}
+
+fn bell(v: f32) -> f32 { std.f32.exp(0.0 - v * v) }
+
+/// How strong a leak is at a spot, and how white. `a` runs along the longer side and `b` along the shorter one,
+/// which is 1 long. `long` is where `a` ends.
+fn leak_at(kind: u32, seed: u32, a: f32, b: f32, long: f32) -> (f32, f32) {
+    let r = hash(1, seed, 41)
+    let q = hash(2, seed, 41)
+    match kind {
+        // The door of the camera doesn't close well: a glow from one end.
+        1 => {
+            let cover = 0.3 + 0.9 * drift(b * 2.1, 42, seed)
+            let reach = 0.1 + 0.13 * r + 0.2 * drift(b * 1.6, 43, seed)
+            let d = a / reach
+            (3.4 * cover * std.f32.exp(0.0 - d * std.f32.sqrt(d)) + 0.3 * cover * std.f32.exp(0.0 - a / 0.42), 0.0)
+        }
+        // A corner that light gets around: one hot spot, and a wide one that leans.
+        2 => {
+            let lean = 0.3 + 0.7 * q
+            let x = a + b * 0.25
+            let y = b - a * 0.2 * lean
+            let hot = bell(x / (0.2 + 0.16 * r)) * bell(y / (0.26 + 0.14 * q))
+            let wide = bell((a - 0.12) / (0.52 + 0.2 * r)) * bell((b + 0.05) / (0.3 + 0.3 * q))
+            (3.8 * hot + 0.5 * wide, 0.0)
+        }
+        // A slit that shone across the frame, sharp on one side.
+        3 => {
+            let x = a - long * (0.22 + 0.56 * r) - (b - 0.5) * (q - 0.5) * 0.5
+            let edge = if x < 0.0 { bell(x / 0.022) } else { std.f32.exp(0.0 - x / (0.05 + 0.09 * q)) }
+            let veil = bell((x - 0.05) / 0.3)
+            ((1.9 * edge + 0.16 * veil) * (0.35 + 0.8 * drift(b * 1.9, 44, seed)) * mix(1.15, 0.45, b), 0.0)
+        }
+        // Light through the holes at the film's edge. The holes are 4.75 mm apart, and the frame is 24 mm high.
+        4 => {
+            let pitch: f32 = 4.75 / 24.0
+            let along = (a - b * (r - 0.5) * 0.5) / pitch
+            let near = std.f32.abs(along - std.f32.floor(along) - 0.5) * pitch
+            let half = 0.042 + b * 0.12
+            let k = near / half
+            let hole = std.f32.exp(0.0 - k * k * k * k)
+            let patch = smooth(0.25, 0.75, drift(a * 1.5, 45, seed))
+            let deep = 0.09 + 0.16 * drift(a * 2.3, 46, seed)
+            ((2.7 * hole * std.f32.exp(0.0 - b / deep) + 0.4 * std.f32.exp(0.0 - b / 0.2)) * patch, 0.0)
+        }
+        // The start of the roll, which saw daylight while the film was loaded.
+        _ => {
+            let edge = 0.08 + 0.24 * r + 0.12 * drift(b * 1.7, 47, seed) + 0.025 * drift(b * 9.0, 48, seed)
+            (0.5 * std.f32.exp(std.f32.clamp((edge - a) * 15.0, -12.0, 4.5)), smooth(-0.02, 0.16, edge - a))
+        }
+    }
+}
+
+/// The light a leak adds, for a photo of this size on a film with or without a black `back`. The fourth number of each texel is not used.
+pub fn leak_map(kind: u32, seed: u32, back: bool, width: u64, height: u64) -> Glow {
+    let scale = (std.num.min<u64>(width, height) + LEAK_SIDE - 1) / LEAK_SIDE
+    let w = (width + scale - 1) / scale
+    let h = (height + scale - 1) / scale
+    let short = std.num.min<u64>(width, height).to_f32()
+    let long = std.num.max<u64>(width, height).to_f32() / short
+    let flip_a = hash(3, seed, 41) > 0.5
+    let flip_b = hash(4, seed, 41) > 0.5
+    // Some leaks are redder than others.
+    let hue = hash(5, seed, 41)
+    let (green, blue): (f32, f32) = if back { (0.44 + 0.14 * hue, 0.12 + 0.14 * hue) } else { (0.1 + 0.13 * hue, 0.008 + 0.012 * hue) }
+    let texels: Vec<f32> = Vec.with_capacity<f32>(w * h * 4)
+    for y in 0..h {
+        for x in 0..w {
+            let u = (x.to_f32() + 0.5) * scale.to_f32() / short
+            let v = (y.to_f32() + 0.5) * scale.to_f32() / short
+            let (a, b) = if width >= height { (u, v) } else { (v, u) }
+            if flip_a { a = std.num.max<f32>(long - a, 0.0) }
+            if flip_b { b = std.num.max<f32>(1.0 - b, 0.0) }
+            let (light, white) = leak_at(kind, seed, a, b, long)
+            texels.push(light)
+            texels.push(light * mix(green, 0.5, white))
+            texels.push(light * mix(blue, 0.2, white))
+            texels.push(0.0)
+        }
+    }
+    Glow { texels, width: w, height: h, scale }
+}
+
+/// How much a leak's strength from 0 to 1 multiplies its light.
+pub fn leak_gain(strength: f32) -> f32 { strength * strength * 2.8 }

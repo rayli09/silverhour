@@ -6,15 +6,15 @@ fn grey(n: u64) -> Vec<u8> {
     out
 }
 
-const PLAIN: [f32; 14] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const PLAIN: [f32; 17] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 test "an export is a JPEG of the right size" {
     let room = grey(64 * 48 + 4096)
-    let bare = send(1, PLAIN, mut room, 64, 48, 20261228, 0)
+    let bare = send(1, PLAIN, mut room, 64, 48, 20261228, 0, 0, 0)
     let back = image.decode(room.view_of()[0..bare.to_u64()], image.Caps.default())?
     assert back.w == 64 && back.h == 48
     let more = grey(100 * 100 + 4096)
-    let framed = send(1, PLAIN, mut more, 100, 100, 20261228, 3)
+    let framed = send(1, PLAIN, mut more, 100, 100, 20261228, 3, 0, 0)
     let card = image.decode(more.view_of()[0..framed.to_u64()], image.Caps.default())?
     assert card.w == 114 && card.h == 131
 }
@@ -22,12 +22,12 @@ test "an export is a JPEG of the right size" {
 test "bad calls are refused" {
     let few: [f32; 2] = [1.0, 0.0]
     let room = grey(4)
-    assert send(99, PLAIN, mut room, 2, 2, 0, 0) == 0
-    assert send(0, few, mut room, 2, 2, 0, 0) == 0
-    assert send(0, PLAIN, mut room, 3, 2, 0, 0) == 0
-    assert send(0, PLAIN, mut room, 2, 2, 0, 9) == 0
+    assert send(99, PLAIN, mut room, 2, 2, 0, 0, 0, 0) == 0
+    assert send(0, few, mut room, 2, 2, 0, 0, 0, 0) == 0
+    assert send(0, PLAIN, mut room, 3, 2, 0, 0, 0, 0) == 0
+    assert send(0, PLAIN, mut room, 2, 2, 0, 9, 0, 0) == 0
     // The JPEG doesn't fit.
-    assert send(0, PLAIN, mut room, 2, 2, 0, 0) == 0
+    assert send(0, PLAIN, mut room, 2, 2, 0, 0, 0, 0) == 0
     let small: Vec<u8> = [0, 0]
     assert camera_list(mut small) == 0
     let table: Vec<f32> = [0.0]

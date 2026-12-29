@@ -2,8 +2,8 @@
 namespace silverhour_app
 
 /// How many tweaks an edit has, in the order the film core reads them.
-pub const TWEAKS: u64 = 14
-/// The effects are the last tweaks: grain, grain size, halation, mist, vignette.
+pub const TWEAKS: u64 = 17
+/// The effects are the last tweaks: grain, grain size, halation, mist, vignette, then how much there is of each extra.
 const EFFECTS: u64 = 9
 
 /// A slider. Tweaks count in hundredths, so equal edits are exactly equal.
@@ -47,7 +47,7 @@ pub fn fine() -> [Slider; 11] {
 /// The lowest and highest value of a tweak.
 pub fn range_of(tweak: u64) -> (i32, i32) {
     if tweak == 1 { return (-200, 200) }
-    if tweak == 0 || tweak == 8 || (tweak >= EFFECTS && tweak < 13) { return (0, 100) }
+    if tweak == 0 || tweak == 8 || (tweak >= EFFECTS && tweak != 13) { return (0, 100) }
     (-100, 100)
 }
 
@@ -77,7 +77,14 @@ pub struct Edit {
     pub crop: Crop
     /// `yyyymmdd`, or 0 for no date.
     pub day: u32
-    pub tweaks: [i16; 14]
+    pub tweaks: [i16; 17]
+    /// A light leak: its place in `leaks()` counted from 1, or 0 for none.
+    pub leak: u32
+    pub dusty: bool
+    /// Another number puts the leak and the dust in other places. It is also the number on a film strip.
+    pub seed: u32
+    /// The photo that is on the same piece of film, or 0.
+    pub second: u32
 }
 
 fn hundredths(v: f32) -> i16 {
@@ -86,10 +93,10 @@ fn hundredths(v: f32) -> i16 {
 }
 
 /// The settings of a camera with a film in it, before anyone changes them.
-pub fn tweaks_of(camera: u32, film: u32) -> [i16; 14] {
+pub fn tweaks_of(camera: u32, film: u32) -> [i16; 17] {
     let all = silverhour.cameras()
     let fx = silverhour.effects_of(all[camera.to_u64()], film)
-    [100, 0, 0, 0, 0, 0, 0, 0, 0, hundredths(fx.grain), hundredths(fx.grain_size), hundredths(fx.halation), hundredths(fx.mist), hundredths(fx.vignette)]
+    [100, 0, 0, 0, 0, 0, 0, 0, 0, hundredths(fx.grain), hundredths(fx.grain_size), hundredths(fx.halation), hundredths(fx.mist), hundredths(fx.vignette), 60, 40, 50]
 }
 
 /// The frame that belongs to a camera, as its place in `silverhour.Frame.all()`.
@@ -103,13 +110,13 @@ pub fn frame_of(camera: u32) -> u32 {
 /// The film a camera comes with.
 pub fn loaded(camera: u32) -> u32 { silverhour.cameras()[camera.to_u64()].films[0] }
 
-pub fn Edit.fresh(camera: u32, film: u32) -> Edit { Edit { camera, film, frame: frame_of(camera), turns: 0, crop: Crop.whole(), day: 0, tweaks: tweaks_of(camera, film) } }
+pub fn Edit.fresh(camera: u32, film: u32) -> Edit { Edit { camera, film, frame: frame_of(camera), turns: 0, crop: Crop.whole(), day: 0, tweaks: tweaks_of(camera, film), leak: 0, dusty: false, seed: 0, second: 0 } }
 
 /// Whether nothing but the camera, the film and the crop was changed.
 pub fn Edit.is_plain(e: Edit) -> bool { e.untouched() == e }
 
 /// The same photo and crop, on the film as it was made.
-pub fn Edit.untouched(e: Edit) -> Edit { Edit { turns: e.turns, crop: e.crop, ..Edit.fresh(e.camera, e.film) } }
+pub fn Edit.untouched(e: Edit) -> Edit { Edit { turns: e.turns, crop: e.crop, seed: e.seed, ..Edit.fresh(e.camera, e.film) } }
 
 /// The same edit with another camera and film. Effects and the frame follow them, except the ones a person set.
 pub fn Edit.through(e: Edit, camera: u32, film: u32) -> Edit {
@@ -214,6 +221,9 @@ pub struct State {
     pub spot_y: f64
     pub drag: Option<Drag>
     pub cropping: Option<Cropping>
+    /// Whether the choices for a double exposure are open, and the photos that were opened only for one.
+    pub doubling: bool
+    pub layers: Vec<u32>
     pub focus: Focus
     /// What is being typed next to a slider: the tweak and the text.
     pub draft: Option<(u64, str)>
@@ -249,7 +259,7 @@ pub struct State {
 pub fn State.new() -> State {
     State {
         photos: [], at: 0, shown: .None, comparing: false, stage: web.ResizeEvent { width: 0.0, height: 0.0, dpr: 1.0 },
-        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, cropping: .None, focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
+        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, cropping: .None, doubling: false, layers: [], focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
         status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, ready: false, save_note: "", trouble: "", asked: "",
         book: [], booking: false, naming: "", book_note: "", dropped: .None, given: .None, serving: .None
     }
@@ -280,6 +290,7 @@ pub fn outputs(photo: Photo) -> Vec<Output> {
     for (name, most) in [("Full size", 0u32), ("Large", 3000u32), ("For sharing", 1600u32)] {
         if most > 0 && most.to_f64() >= long { continue }
         let k = std.f64.min(1.0, std.f64.sqrt(MOST_PIXELS / (w * h)))
+        k = k * silverhour.Frame.all()[photo.edit.frame.to_u64()].shrink((w * k).to_f32(), (h * k).to_f32()).to_f64()
         if most > 0 { k = std.f64.min(k, most.to_f64() / long) }
         out.push(Output { name: name.clone(), long: most, size: Size { width: (w * k + 0.5).to_u32(), height: (h * k + 0.5).to_u32() } })
     }
@@ -288,7 +299,7 @@ pub fn outputs(photo: Photo) -> Vec<Output> {
 
 /// Where the photo's card sits on the stage, and the photo on the card, in CSS pixels.
 @derive(Copy, Eq, Show)
-pub struct Place { pub x: f64, pub y: f64, pub width: f64, pub height: f64, pub side: f64, pub inner_width: f64, pub inner_height: f64 }
+pub struct Place { pub x: f64, pub y: f64, pub width: f64, pub height: f64, pub left: f64, pub top: f64, pub inner_width: f64, pub inner_height: f64 }
 
 fn spot(room: f64, size: f64, at: f64) -> f64 {
     if size <= room { return (room - size) / 2.0 }
@@ -301,11 +312,9 @@ pub fn place(s: State) -> Option<(Place, silverhour.Frame)> {
     let frame = silverhour.Frame.all()[if shown.view == .Finished { s.photos[i].edit.frame.to_u64() } else { 0u64 }]
     let pw = shown.size.width.to_f64()
     let ph = shown.size.height.to_f64()
-    let short = std.f64.min(pw, ph)
-    let edges = frame.edges()
-    let side = edges[0].to_f64() * short
-    let w = pw + side * 2.0
-    let h = ph + side + edges[1].to_f64() * short
+    let edges = frame.edges(pw.to_f32(), ph.to_f32())
+    let w = pw + edges[0].to_f64() + edges[2].to_f64()
+    let h = ph + edges[1].to_f64() + edges[3].to_f64()
     let gap: f64 = if s.stage.width < 700.0 { if s.cropping is .Some(_) { 20.0 } else { 12.0 } } else { 28.0 }
     // The recipe over the photo and the button under it get their own strips, unless the photo is close up.
     let top: f64 = if s.near || s.cropping is .Some(_) { 0.0 } else { 36.0 }
@@ -317,6 +326,6 @@ pub fn place(s: State) -> Option<(Place, silverhour.Frame)> {
     let scale = if s.near { std.f64.max(1.0 / s.stage.dpr, fit * 2.0) } else { fit }
     .Some((Place {
         x: spot(s.stage.width, w * scale, s.spot_x), y: top + spot(high, h * scale, s.spot_y), width: w * scale, height: h * scale,
-        side: side * scale, inner_width: pw * scale, inner_height: ph * scale
+        left: edges[0].to_f64() * scale, top: edges[1].to_f64() * scale, inner_width: pw * scale, inner_height: ph * scale
     }, frame))
 }

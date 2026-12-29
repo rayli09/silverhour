@@ -19,8 +19,25 @@ pub struct Effects {
 
 pub const NO_EFFECTS: Effects = Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 0.0 }
 
+/// What can go wrong with a film, for those who like that.
+@derive(Copy, Eq, Show)
+pub struct Flaws {
+    /// The kind of light leak, or 0 for none, and how strong it is.
+    pub leak: u32
+    pub leak_strength: f32
+    /// How much dust, and whether it is dark, as on a slide.
+    pub dust: f32
+    pub dark: bool
+    /// Whether the film has a black back, which leaks can't come through.
+    pub back: bool
+    /// Another number puts leaks and dust in other places.
+    pub seed: u32
+}
+
+pub const NO_FLAWS: Flaws = Flaws { leak: 0, leak_strength: 0.0, dust: 0.0, dark: false, back: false, seed: 0 }
+
 /// Everything `develop` needs for one photo.
-pub struct Recipe { pub table: Vec<f32>, pub effects: Effects, pub mono: bool, pub date: Option<Date> }
+pub struct Recipe { pub table: Vec<f32>, pub effects: Effects, pub mono: bool, pub date: Option<Date>, pub flaws: Flaws }
 
 fn to_byte(v: f32) -> u8 { (clamp01(v) * 255.0 + 0.5).to_u8() }
 
@@ -36,6 +53,9 @@ pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails 
     // Half way is the film as measured. Clumps smaller than a pixel even out.
     let rough = fx.grain * 2.0 * std.num.min<f32>(cell, 1.0)
     let stamp: Option<Stamp> = if recipe.date is .Some(d) { Stamp.of(width, height, d) } else { .None }
+    let flaws = recipe.flaws
+    let leak: Option<Glow> = if flaws.leak > 0 { .Some(leak_map(flaws.leak, flaws.seed, flaws.back, width, height)) } else { .None }
+    let gain = leak_gain(flaws.leak_strength)
     let half_w = width.to_f32() * 0.5
     let half_h = height.to_f32() * 0.5
     let corner = 1.0 / (half_w * half_w + half_h * half_h)
@@ -59,6 +79,10 @@ pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails 
                 let fall = 1.0 - fx.vignette * 0.72 * r * r * (1.5 - 0.5 * r)
                 for i in 0..3u64 { c[i] = c[i] * fall }
             }
+            if leak is .Some(l) {
+                let more = l.at(x, y)
+                for i in 0..3u64 { c[i] += more[i] * gain }
+            }
             if stamp is .Some(s) {
                 let lit = s.at(x, y)
                 if lit > 0.0 {
@@ -80,4 +104,5 @@ pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails 
             pixels[p + 2] = to_byte(v[2])
         }
     }
+    add_dust(mut pixels, width, height, flaws.seed, flaws.dust, flaws.dark)
 }

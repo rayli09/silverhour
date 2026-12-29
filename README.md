@@ -10,7 +10,7 @@ Vintage film recipes for your photos: pick an old camera, load a film. It runs i
 
 ## Cameras and films
 
-Pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain. Then crop, straighten and adjust, and save a JPEG at full size.
+Pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain. Then crop, straighten and adjust, add a light leak, dust, a second exposure or a frame, and save a JPEG at full size.
 
 | Camera | Films |
 | --- | --- |

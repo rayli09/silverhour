@@ -1,0 +1,157 @@
+/// Dust, hairs and scratches on the film while it is printed or scanned. On a negative they hold light back, so the print
+/// shows them white. On a slide they are dark.
+namespace silverhour
+
+const SPECKS: u32 = 260
+const HAIRS: u32 = 13
+const SCRATCHES: u32 = 11
+/// How many straight pieces a hair has.
+const BENDS: u64 = 14
+
+pub const LIGHT_DUST: [u8; 3] = [247, 243, 235]
+pub const DARK_DUST: [u8; 3] = [16, 14, 13]
+
+/// Where dust is drawn: a photo of four channels, or a mask of one.
+@derive(Copy)
+struct Sheet { width: u64, height: u64, channels: u64, tone: [u8; 3] }
+
+fn mark(mut out: [u8], sheet: Sheet, x: u64, y: u64, cover: f32) {
+    if cover <= 0.004 { return }
+    let p = (y * sheet.width + x) * sheet.channels
+    for c in 0..std.num.min<u64>(sheet.channels, 3) {
+        let was = out[p + c].to_f32()
+        out[p + c] = (was + (sheet.tone[c].to_f32() - was) * std.num.min<f32>(cover, 1.0) + 0.5).to_u8()
+    }
+}
+
+/// The whole pixels from `from` to `to`, kept inside `0..size`.
+fn span(from: f32, to: f32, size: u64) -> (u64, u64) {
+    let most = size.to_f32()
+    (std.f32.clamp(from, 0.0, most).to_u64(), std.f32.clamp(to + 1.0, 0.0, most).to_u64())
+}
+
+/// How many of `most` there are. A little dust is a few specks, and a lot is an attic.
+fn some(most: u32, amount: f32) -> u32 { (most.to_f32() * amount * std.f32.sqrt(amount) + 0.5).to_u32() }
+
+/// Draws over a photo, straight RGBA8.
+pub fn add_dust(mut pixels: [u8], width: u64, height: u64, seed: u32, amount: f32, dark: bool) {
+    dirty(mut pixels, Sheet { width, height, channels: 4, tone: if dark { DARK_DUST } else { LIGHT_DUST } }, seed, amount)
+}
+
+/// Fills `out` with how much the dust covers, a byte for each pixel.
+pub fn dust_mask(mut out: [u8], width: u64, height: u64, seed: u32, amount: f32) {
+    for i in 0..out.len() { out[i] = 0 }
+    dirty(mut out, Sheet { width, height, channels: 1, tone: [255, 255, 255] }, seed, amount)
+}
+
+fn dirty(mut out: [u8], sheet: Sheet, seed: u32, amount: f32) {
+    if amount <= 0.0 { return }
+    let more = clamp01(amount)
+    for i in 0..some(SCRATCHES, more) { scratch(mut out, sheet, i, seed) }
+    for i in 0..some(SPECKS, more) { speck(mut out, sheet, i, seed) }
+    for i in 0..some(HAIRS, more) { hair(mut out, sheet, i, seed) }
+}
+
+fn short_of(sheet: Sheet) -> f32 { std.num.min<u64>(sheet.width, sheet.height).to_f32() }
+
+/// Most specks are tiny, and a few are not. None is quite round.
+fn speck(mut out: [u8], sheet: Sheet, i: u32, seed: u32) {
+    let short = short_of(sheet)
+    let cx = hash(i, seed, 51) * sheet.width.to_f32()
+    let cy = hash(i, seed, 52) * sheet.height.to_f32()
+    let big = hash(i, seed, 53)
+    let big2 = big * big
+    let r = short * (0.0005 + 0.0008 * big + 0.0021 * big2 * big2 * big2 * big2)
+    let turn = hash(i, seed, 54) * 6.2832
+    let c = std.f32.cos(turn)
+    let s = std.f32.sin(turn)
+    let flat = 0.45 + 0.55 * hash(i, seed, 55)
+    let ragged = hash(i, seed, 57) * 0.5
+    // Less than a pixel is a fainter pixel.
+    let seen = std.num.max<f32>(r, 0.55)
+    let cover = (0.5 + 0.5 * hash(i, seed, 56)) * std.num.min<f32>(r / 0.55, 1.0)
+    let soft = std.num.max<f32>(seen * 0.35, 0.6)
+    let (x0, x1) = span(cx - seen * 1.5 - 1.5, cx + seen * 1.5 + 1.5, sheet.width)
+    let (y0, y1) = span(cy - seen * 1.5 - 1.5, cy + seen * 1.5 + 1.5, sheet.height)
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let dx = x.to_f32() + 0.5 - cx
+            let dy = y.to_f32() + 0.5 - cy
+            let u = dx * c + dy * s
+            let v = (dy * c - dx * s) / flat
+            let d = std.f32.sqrt(u * u + v * v)
+            // Lobes make the outline uneven.
+            let bump = if d > 0.01 { 1.0 + 0.1 * (u * u * u - 3.0 * u * v * v) / (d * d * d) + ragged * u * v / (d * d) } else { 1.0 }
+            mark(mut out, sheet, x, y, cover * clamp01((seen * bump - d) / soft + 0.5))
+        }
+    }
+}
+
+/// A fine hair or a fibre from a cloth, which curls more and more one way.
+fn hair(mut out: [u8], sheet: Sheet, i: u32, seed: u32) {
+    let short = short_of(sheet)
+    let long = short * (0.025 + 0.16 * hash(i, seed, 61) * hash(i, seed, 62)) / BENDS.to_f32()
+    let x: f32 = hash(i, seed, 63) * sheet.width.to_f32()
+    let y: f32 = hash(i, seed, 64) * sheet.height.to_f32()
+    let way = hash(i, seed, 65) * 6.2832
+    let curl = (hash(i, seed, 66) - 0.5) * 0.3
+    let pieces: [[f32; 4]; 14] = [[0.0; 4]; 14]
+    let left = x
+    let right = x
+    let top = y
+    let bottom = y
+    for k in 0..BENDS {
+        let nx = x + std.f32.cos(way) * long
+        let ny = y + std.f32.sin(way) * long
+        pieces[k] = [x, y, nx, ny]
+        x = nx
+        y = ny
+        way += curl + (hash(i, seed, 70 + k.to_u32()) - 0.5) * 0.8
+        curl *= 1.08
+        left = std.num.min<f32>(left, x)
+        right = std.num.max<f32>(right, x)
+        top = std.num.min<f32>(top, y)
+        bottom = std.num.max<f32>(bottom, y)
+    }
+    let half = short * (0.00035 + 0.00035 * hash(i, seed, 67))
+    let seen = std.num.max<f32>(half, 0.5)
+    let cover = (0.55 + 0.4 * hash(i, seed, 68)) * std.num.min<f32>(half / 0.5, 1.0)
+    let soft = std.num.max<f32>(seen * 0.6, 0.9)
+    let (x0, x1) = span(left - seen - 1.5, right + seen + 1.5, sheet.width)
+    let (y0, y1) = span(top - seen - 1.5, bottom + seen + 1.5, sheet.height)
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let near: f32 = 99999.0
+            for one in pieces { near = std.num.min<f32>(near, distance(px.to_f32() + 0.5, py.to_f32() + 0.5, one)) }
+            mark(mut out, sheet, px, py, cover * clamp01((seen - near) / soft + 0.5))
+        }
+    }
+}
+
+/// Grit in the camera scratches the film as it is wound on, so scratches run along the longer side.
+fn scratch(mut out: [u8], sheet: Sheet, i: u32, seed: u32) {
+    let short = short_of(sheet)
+    let wide = sheet.width >= sheet.height
+    let run = std.num.max<u64>(sheet.width, sheet.height)
+    let across = std.num.min<u64>(sheet.width, sheet.height)
+    let part = 0.12 + 1.1 * hash(i, seed, 81) * hash(i, seed, 82)
+    let start = hash(i, seed, 83) * 1.2 - 0.2
+    let base = hash(i, seed, 84) * short
+    let slope = (hash(i, seed, 85) - 0.5) * 0.012
+    let half = short * (0.0002 + 0.0004 * hash(i, seed, 86))
+    let seen = std.num.max<f32>(half, 0.5)
+    let cover = (0.2 + 0.45 * hash(i, seed, 87)) * std.num.min<f32>(half / 0.5, 1.0)
+    let (a0, a1) = span(start * run.to_f32(), (start + part) * run.to_f32(), run)
+    for a in a0..a1 {
+        let t = a.to_f32() / short
+        let middle = base + slope * a.to_f32() + (drift(t * 5.0, 88 + i, seed) - 0.5) * short * 0.0016
+        // It skips, and it fades in and out.
+        let u = (a.to_f32() / run.to_f32() - start) / part
+        let press = smooth(0.18, 0.5, drift(t * 14.0, 120 + i, seed)) * smooth(0.0, 0.12, u) * smooth(0.0, 0.12, 1.0 - u)
+        let (b0, b1) = span(middle - seen - 1.0, middle + seen + 1.0, across)
+        for b in b0..b1 {
+            let k = cover * press * clamp01(seen - std.f32.abs(b.to_f32() + 0.5 - middle) + 0.5)
+            if wide { mark(mut out, sheet, a, b, k) } else { mark(mut out, sheet, b, a, k) }
+        }
+    }
+}

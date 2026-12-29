@@ -1,0 +1,28 @@
+/// Double exposure: two photos on one piece of film.
+namespace silverhour
+
+/// Puts a second photo on the first, both straight RGBA8 of the same size. `blend` runs from 0, only the first, to 1, only
+/// the second. In between the film gathers light from both, each exposed for less time, as photographers do.
+pub fn expose(mut pixels: [u8], second: [u8], blend: f32) fails { DevelopError } {
+    if pixels.len() != second.len() || pixels.len() % 4 != 0 { fail DevelopError.WrongSize { expected: pixels.len(), found: second.len() } }
+    let light = light_table()
+    let share = shares(blend)
+    // Screen values for even steps in the square root of light, which are fine enough to round right.
+    let screen: Vec<u8> = Vec.with_capacity<u8>(4096)
+    for i in 0..4096u64 {
+        let root = i.to_f32() / 4095.0
+        screen.push(to_byte(to_screen(root * root)))
+    }
+    for i in 0..pixels.len() {
+        if i % 4 == 3 { continue }
+        let both = light[pixels[i].to_u64()] * share[0] + light[second[i].to_u64()] * share[1]
+        pixels[i] = screen[(std.f32.sqrt(clamp01(both)) * 4095.0 + 0.5).to_u64()]
+    }
+}
+
+/// How much light the film gets from each photo.
+pub fn shares(blend: f32) -> [f32; 2] {
+    // Half and half would look dull, so together they get a little more than one photo.
+    let more = 1.0 + 0.8 * blend * (1.0 - blend)
+    [(1.0 - blend) * more, blend * more]
+}

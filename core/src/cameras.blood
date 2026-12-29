@@ -70,6 +70,12 @@ pub fn stock_of(film: u32) -> Option<Stock> {
     }
 }
 
+/// Whether people look at this film itself, and not at a print of it. Then its dust is dark.
+pub fn is_slide(film: u32) -> bool { match stock_of(film) { .Some(stock) => stock.negative is .None, .None => false } }
+
+/// Whether a film has a black back, as instant film does.
+pub fn is_instant(film: u32) -> bool { film == 14 || film == 15 }
+
 /// Every camera, in the order people see them. The first is none, for the photo as it came.
 pub fn cameras() -> [Camera; 8] {
     [

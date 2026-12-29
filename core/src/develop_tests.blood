@@ -10,7 +10,7 @@ fn plain(effects: Effects) -> Recipe fails { DevelopError } {
     let table: Vec<f32> = []
     for _ in 0..SIDE * SIDE * SIDE * 4 { table.push(0.0) }
     bake(.None, NO_TWEAKS, mut table)?
-    Recipe { table, effects, mono: false, date: .None }
+    Recipe { table, effects, mono: false, date: .None, flaws: NO_FLAWS }
 }
 
 test "Original leaves a photo as it was" {
@@ -103,11 +103,87 @@ test "a tiny photo gets no date" {
 }
 
 test "frames add card around the photo" {
-    let card = mount(flat(100, 100, 90).view_of(), 100, 100, .Instant)
+    let card = mount(flat(100, 100, 90).view_of(), 100, 100, .Instant, Caption.of(0, 1))
     assert card.width == 114 && card.height == 131
     assert card.pixels.len() == 114 * 131 * 4
     assert card.pixels[0] == 244
     assert card.pixels[(7 * 114 + 7) * 4] == 90
-    let bare = mount(flat(10, 10, 90).view_of(), 10, 10, .None)
+    let bare = mount(flat(10, 10, 90).view_of(), 10, 10, .None, Caption.of(0, 1))
     assert bare.width == 10 && bare.pixels.len() == 400
+}
+
+test "every light leak adds light, and only some of the frame is lost" {
+    for kind in 1..LEAKS + 1 {
+        for seed in 0..12u32 {
+            for (w, h) in [(300u64, 200u64), (200, 300)] {
+                let map = leak_map(kind, seed, false, w, h)
+                let hot: u64 = 0
+                let clear: u64 = 0
+                for i in 0..map.width * map.height {
+                    let red = map.texels[i * 4]
+                    assert red >= 0.0 && red < 60.0 && map.texels[i * 4 + 2] <= red
+                    if red > 0.3 { hot += 1 }
+                    if red < 0.12 { clear += 1 }
+                }
+                let all = map.width * map.height
+                assert hot * 100 > all
+                assert clear * 5 > all
+            }
+        }
+    }
+}
+
+fn dusted(amount: f32, dark: bool) -> u64 {
+    let px = flat(300, 200, 128)
+    add_dust(mut px, 300, 200, 3, amount, dark)
+    let moved: u64 = 0
+    for i in 0..300 * 200u64 { if (dark && px[i * 4] < 120) || (!dark && px[i * 4] > 136) { moved += 1 } }
+    moved
+}
+
+test "dust is light on a print and dark on a slide, and more of it covers more" {
+    assert dusted(0.0, false) == 0
+    assert dusted(0.3, false) > 10
+    assert dusted(1.0, false) > dusted(0.3, false) * 2
+    assert dusted(1.0, true) > 100
+}
+
+test "a double exposure gathers light from both photos" {
+    let a = flat(4, 4, 200)
+    expose(mut a, flat(4, 4, 0).view_of(), 0.0)?
+    assert a == flat(4, 4, 200)
+    expose(mut a, flat(4, 4, 90).view_of(), 1.0)?
+    assert a == flat(4, 4, 90)
+    let b = flat(4, 4, 200)
+    expose(mut b, flat(4, 4, 0).view_of(), 0.5)?
+    assert b[0] > 145 && b[0] < 170
+    let refused = try { expose(mut b, flat(2, 2, 0).view_of(), 0.5)?; false } catch { DevelopError.WrongSize { .. } => true }
+    assert refused
+}
+
+test "every frame leaves the middle of the photo alone, and its overlay is the same frame" {
+    for frame in Frame.all() {
+        for (w, h) in [(180u64, 120u64), (120, 180), (90, 90)] {
+            let made = mount(flat(w, h, 90).view_of(), w, h, frame, Caption.of(5, 11))
+            let size = frame.size(w, h)
+            assert made.width == size[0] && made.height == size[1] && made.pixels.len() == size[0] * size[1] * 4
+            let edges = frame.edges(w.to_f32(), h.to_f32())
+            let mid = (((edges[1] + 0.5).to_u64() + h / 2) * made.width + (edges[0] + 0.5).to_u64() + w / 2) * 4
+            assert made.pixels[mid] == 90
+            let lone = overlay(w, h, frame, Caption.of(5, 11))
+            assert lone.pixels.len() == made.pixels.len() && lone.pixels[mid + 3] == 0
+            if frame.is_drawn() { assert lone.pixels[0] == made.pixels[0] && lone.pixels[3] == 255 }
+        }
+    }
+    assert Frame.Slide.size(3000, 2000)[0] == Frame.Slide.size(3000, 2000)[1]
+    assert Frame.Slide.shrink(8000.0, 6000.0) < 0.8 && Frame.Slide.shrink(4000.0, 3000.0) == 1.0
+}
+
+test "text on a frame has a stroke for every letter of every film" {
+    for film in films() {
+        for i in 0..film.name.len() {
+            let c = film.name.upper().byte(i)
+            assert c == ' ' || !strokes(c).is_empty()
+        }
+    }
 }

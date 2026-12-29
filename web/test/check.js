@@ -80,16 +80,25 @@ try {
     c.fillStyle = '#fff'; c.fillRect(60, 40, 14, 14); c.fillRect(250, 180, 30, 6);
     ['#f00', '#0f0', '#00f', '#ff0', '#0ff', '#f0f', '#000'].forEach((v, i) => { c.fillStyle = v; c.fillRect(300 + i * 30, 300, 30, 30); });
     const pixels = new Uint8Array(c.getImageData(0, 0, w, h).data.buffer), photo = { pixels, width: w, height: h, glow: core.glow(pixels, w, h) };
+    const flip = core.expose(pixels, pixels.slice().reverse().map((v, i) => i % 4 === 3 ? 255 : v), 1);
     const film = new Film(document.createElement('canvas'), core.grainTile()), stamp = core.stamp(w, h, 20261228);
     // Every film once, in the first camera that takes it.
     const films = new Map(core.cameras().flat().reverse().map((one) => [one.film, one]));
     for (const [i, one] of [...films].sort(([a], [b]) => a - b)) {
       const tweaks = { ...defaults(one), exposure: .4, warmth: -.2, saturation: .2, ...(i === 4 ? { vignette: -1, grain: 1, mist: 1 } : {}) };
-      const want = core.develop(i, tweaks, pixels, w, h, 20261228), got = new Uint8Array(w * h * 4);
+      // The extras too: a leak on most films, dust on some, and a second photo on others.
+      const leak = i % 6, seed = i, second = i % 3 === 1 ? flip : null;
+      Object.assign(tweaks, { leakStrength: .4 + i / 30, dustAmount: i % 2 ? .8 : 0, blend: .4 });
+      const both = second ? core.expose(pixels, second, .4) : pixels;
+      const want = core.develop(i, tweaks, both, w, h, 20261228, leak, seed), got = new Uint8Array(w * h * 4);
       film.setPhoto(photo);
+      film.setGlow(second ? core.glow(both, w, h) : photo.glow);
+      film.setSecond(second);
+      film.setLeak(leak ? core.leak(i, leak, seed, w, h) : null);
+      film.setDust(i % 2 ? core.dust(w, h, seed, .8) : null);
       film.setTable(core.table(i, tweaks));
       film.setStamp(stamp);
-      film.draw(tweaks, one.mono, core.grainCell(w, h, tweaks.grainSize));
+      film.draw(tweaks, one, core.grainCell(w, h, tweaks.grainSize));
       film.gl.readPixels(0, 0, w, h, film.gl.RGBA, film.gl.UNSIGNED_BYTE, got);
       let sum = 0, most = 0;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) {
@@ -227,6 +236,41 @@ try {
   await page.click('#export');
   await page.click('.size:last-of-type');
   assert.deepEqual(await download(page), { name: 'dusk-tri-x-400.jpg', size: [1600, 1067] });
+
+  // Effects: each one changes the photo, a double exposure takes the other photo, and all of it goes away again.
+  const clean = await look(page);
+  const mixed = async () => { await settled(page); return page.evaluate(() => { const c = document.createElement('canvas').getContext('2d'); c.canvas.width = c.canvas.height = 24; c.drawImage(document.getElementById('view'), 0, 0, 24, 24); return [...c.getImageData(0, 0, 24, 24).data]; }); };
+  const differ = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+  const bare = await mixed();
+  await page.click('[data-effect=leak]');
+  const leaky = await mixed();
+  assert.ok(differ(bare, leaky) > 1);
+  await page.click('[data-leak=streak]');
+  assert.ok(differ(leaky, await mixed()) > 1);
+  assert.ok(await page.evaluate(() => { const c = document.getElementById('leak-5'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v > 0 && v < 255); }));
+  await page.click('#shuffle');
+  await page.click('[data-effect=dust]');
+  await page.click('[data-effect=double]');
+  await mixed();
+  assert.equal(await page.locator('[data-second][aria-pressed=true]').count(), 1);
+  await page.click('[data-frame="6"]');
+  await settled(page);
+  assert.ok(await page.evaluate(() => { const c = document.getElementById('mat'); return c.width > 1000 && c.width === c.height; }));
+  if (shots) await page.screenshot({ path: join(shots, 'effects.png') });
+  await page.click('#export');
+  assert.deepEqual((await download(page)).size, [2500, 2500]);
+  await page.click('#reset');
+  await settled(page);
+  assert.deepEqual(await look(page), clean);
+  assert.equal(differ(bare, await mixed()), 0);
+  // A photo that is opened only for this stays out of the tray.
+  await page.click('[data-effect=double]');
+  await page.setInputFiles('#other', await scene(page, 'other.png', 700, 500));
+  await page.waitForSelector('[data-second]:nth-child(2)[aria-pressed=true]');
+  await settled(page);
+  assert.equal(await page.locator('.shot').count(), 2);
+  await page.click('#reset');
+  await settled(page);
 
   // Cropping: a square, straightened, then a corner pulled in. The preview takes the same shape.
   const shape = () => page.evaluate(() => { const { width, height } = document.getElementById('view'); return width / height; });
