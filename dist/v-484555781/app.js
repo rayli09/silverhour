@@ -103,9 +103,36 @@ async function cellOf(photo, size) {
 
 /** Reads one edit the interface sent. `look` is 0 for the finished picture, 1 for the original and 2 for the whole photo to crop. */
 function edit(line) {
-  const [id, look, turns, tilt, x, y, width, height, camera, roll, day, frame, ...tweaks] = line.split(' ').map(Number);
+  const [id, look, turns, tilt, x, y, width, height, camera, roll, day, frame, leak, seed, second, ...tweaks] = line.split(' ').map(Number);
   const shape = { turns, tilt: tilt / 1800 * Math.PI, x: x / 1e5, y: y / 1e5, width: width / 1e5, height: height / 1e5 };
-  return { id, look, shape, camera, film: roll, day, frame, tweaks: Object.fromEntries(TWEAKS.map((name, i) => [name, tweaks[i] / 100])) };
+  return { id, look, shape, camera, film: roll, day, frame, leak, seed, second, tweaks: Object.fromEntries(TWEAKS.map((name, i) => [name, tweaks[i] / 100])) };
+}
+
+/** Keeps the last few answers of the darkroom, by what was asked. */
+function remember(most, job) {
+  const known = new Map();
+  return (...args) => {
+    const key = args.join(' ');
+    const value = known.get(key) ?? ask(job, ...args);
+    known.delete(key);
+    known.set(key, value);
+    value.catch(() => known.delete(key));
+    if (known.size > most) known.delete(known.keys().next().value);
+    return value;
+  };
+}
+const leakOf = remember(12, 'leak'), dustOf = remember(1, 'dust'), frameOf = remember(2, 'frame');
+
+/** The double exposure on screen: `pixels` of the second photo and `glows` of both, for the preview and the thumb. */
+let pair = {};
+async function pairOf(print, name, second, blend) {
+  const key = `${name} ${second}`;
+  if (pair.key !== key) {
+    pair = {};
+    pair = { pixels: await ask('second', photos.get(second).file, [print.preview, print.thumb].map(({ pixels, width, height }) => ({ pixels, width, height }))), key };
+  }
+  if (pair.blend !== blend) { pair.glows = await ask('glows', blend); pair.blend = blend; }
+  return pair;
 }
 
 /** Draws the newest edit. While one drawing is under way, later calls only ask for another. */
@@ -121,31 +148,60 @@ async function refresh() {
     }
   } catch (error) { tell('say', error.message); } finally { drawing = false; delete document.body.dataset.busy; }
 }
+/** Puts a picture and all that belongs to it on the film. What is left out is taken off. */
+function lay(film, picture, table, { glow = picture.glow, stamp = null, second = null, leak = null, dust = null } = {}) {
+  film.setPhoto(picture);
+  film.setGlow(glow);
+  film.setTable(table);
+  film.setStamp(stamp);
+  film.setSecond(second);
+  film.setLeak(leak);
+  film.setDust(dust);
+}
 async function draw(edit, photo) {
-  const { id, look, shape, camera, film: roll, day, tweaks } = edit, plain = look === 1;
-  const print = await printOf(photo, shape), { preview, thumb } = print;
+  const { id, look, shape, camera, film: roll, day, leak, seed, second, tweaks } = edit, plain = look === 1;
+  const print = await printOf(photo, shape), { preview, thumb } = print, name = `${id} ${nameOf(shape)}`;
   const key = `${roll} ${TWEAKS.slice(0, 9).map((name) => tweaks[name])}`;
   if (!plain && photo.tableKey !== key) { photo.table = await ask('table', roll, tweaks); photo.tableKey = key; }
   if (day && print.day !== day) { print.stamp = await ask('stamp', preview.width, preview.height, day); print.day = day; }
-  const table = plain ? await stocked(cameras[0][0]) : photo.table, { mono } = cameras[camera].find((one) => one.film === roll), fx = plain ? NO_EFFECTS : tweaks;
+  const table = plain ? await stocked(cameras[0][0]) : photo.table, loaded = cameras[camera].find((one) => one.film === roll), fx = plain ? NO_EFFECTS : tweaks;
   const [cell, smallCell] = [await cellOf(preview, fx.grainSize), await cellOf(thumb, fx.grainSize)];
+  const both = second && photos.has(second) ? await pairOf(print, name, second, tweaks.blend) : null;
+  const [light, smallLight] = leak ? await Promise.all([preview, thumb].map(({ width, height }) => leakOf(roll, leak, seed, width, height))) : [];
+  const dust = tweaks.dustAmount > 0 ? await dustOf(preview.width, preview.height, seed, tweaks.dustAmount) : null;
+  await drawFrame(edit, preview);
   if (want.id !== id) return;
 
-  film.setPhoto(preview);
-  film.setTable(table);
-  film.setStamp(day ? print.stamp : null);
-  film.draw(fx, mono, cell);
+  lay(film, preview, table, { glow: both?.glows[0], stamp: day ? print.stamp : null, second: both?.pixels[0], leak: light, dust });
+  film.draw(fx, loaded, cell);
   tell('shown', `${id}\n${look}\n${preview.width}\n${preview.height}`);
   if (look) return;
 
   // The tray wants a small copy.
-  small.setPhoto(thumb);
-  small.setTable(table);
-  small.draw({ ...fx, grain: 0 }, mono, smallCell);
+  lay(small, thumb, table, { glow: both?.glows[1], second: both?.pixels[1], leak: smallLight });
+  small.draw({ ...fx, grain: 0 }, loaded, smallCell);
   copy(small.canvas, photo.icon);
-  const shown = document.querySelector(`[data-photo="${id}"]`);
-  if (shown) copy(photo.icon, shown);
-  if (rack !== `${id} ${nameOf(shape)} ${camera}`) await showRack(edit, thumb);
+  for (const shown of document.querySelectorAll(`[data-photo="${id}"]`)) copy(photo.icon, shown);
+  if (rack !== `${name} ${camera}`) await showRack(edit, thumb);
+  if (leak && leaks !== `${name} ${roll} ${seed}`) await showLeaks(edit, thumb);
+}
+
+/** Lays the frame over the photo, when it is more than plain card. */
+let framed = '';
+async function drawFrame({ look, frame, film: roll, seed }, { width, height }) {
+  if (look || frame < 4) return;
+  const key = `${width} ${height} ${frame} ${roll} ${seed}`;
+  if (framed === key) return;
+  const { pixels, ...size } = await frameOf(width, height, frame, roll, seed), mat = $('mat');
+  Object.assign(mat, size);
+  mat.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), size.width, size.height), 0, 0);
+  framed = key;
+}
+/** Until its own drawing is ready, a new frame is better plain than in the lines of the last one. */
+function unframe(next) {
+  if (!framed || next.look || (want?.frame === next.frame && want.id === next.id)) return;
+  $('mat').width = 1;
+  framed = '';
 }
 
 /** Shows the photo on every film the camera takes, and as it came. `rack` is what is on show now. */
@@ -155,12 +211,24 @@ async function showRack({ id, shape, camera }, thumb) {
   for (const loaded of [cameras[0][0], ...(camera ? cameras[camera] : [])]) {
     const table = await stocked(loaded);
     if (again) return;
-    small.setPhoto(thumb);
-    small.setTable(table);
-    small.draw({ ...loaded.effects, grain: 0 }, loaded.mono, cell);
+    lay(small, thumb, table);
+    small.draw({ ...loaded.effects, grain: 0 }, loaded, cell);
     copy(small.canvas, $(loaded.film ? `roll-${loaded.film}` : 'bare'));
   }
   rack = `${id} ${nameOf(shape)} ${camera}`;
+}
+/** Shows the photo with every kind of light leak. */
+let leaks = '';
+async function showLeaks({ id, shape, camera, film: roll, seed }, thumb) {
+  const loaded = cameras[camera].find((one) => one.film === roll), table = await stocked(loaded);
+  for (let kind = 1; $(`leak-${kind}`); kind++) {
+    const leak = await leakOf(roll, kind, seed, thumb.width, thumb.height), shown = $(`leak-${kind}`);
+    if (again || !shown) return;
+    lay(small, thumb, table, { leak });
+    small.draw({ ...loaded.effects, grain: 0, leakStrength: .6 }, loaded, 1);
+    copy(small.canvas, shown);
+  }
+  leaks = `${id} ${nameOf(shape)} ${roll} ${seed}`;
 }
 
 // Saving
@@ -180,7 +248,7 @@ async function save([most, ...jobs]) {
     for (const [i, job] of jobs.entries()) {
       if (jobs.length > 1) tell('developing', `${i + 1}\n${jobs.length}`);
       const [line, name] = job.split('\t'), one = edit(line), { file } = photos.get(one.id);
-      const jpeg = new File([await print('export', file, one.shape, Number(most) || Infinity, one)], name, { type: 'image/jpeg' });
+      const jpeg = new File([await print('export', file, one.shape, Number(most) || Infinity, one, photos.get(one.second)?.file)], name, { type: 'image/jpeg' });
       if (shares) done.push(jpeg); else download(jpeg);
     }
     if (shares) { tell('ready'); await share(); } else tell('saved', jobs.length);
@@ -225,8 +293,9 @@ async function link(title, text) {
 // What the interface can ask for
 
 const orders = {
-  draw(line) { want = edit(line); refresh(); },
+  draw(line) { const next = edit(line); unframe(next); want = next; refresh(); },
   choose(look) { recipe = look; $('file').click(); },
+  other: () => $('other').click(),
   sample: (data) => sample(...data.split('\n')),
   forget: (id) => photos.delete(Number(id)),
   save: (data) => save(data.split('\n')),
@@ -242,6 +311,8 @@ globalThis.__bw_hooks = {
     mounted(_, { push }) { tell = (event, data = '') => push(event, String(data)); },
     onPort(_, order) { const cut = order.indexOf('\n'); orders[order.slice(0, cut)](order.slice(cut + 1)); },
   },
+  // The canvases are new each time the choices open.
+  leaks: { mounted() { leaks = ''; } },
   thumb: { mounted(shown) { copy(photos.get(Number(shown.dataset.photo)).icon, shown); } },
 };
 
@@ -251,6 +322,19 @@ globalThis.__bw_hooks = {
 let recipe = boot.look;
 const take = () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) add(files, recipe); };
 $('file').onchange = take;
+$('other').onchange = async () => {
+  const [file] = $('other').files;
+  $('other').value = '';
+  if (!file) return;
+  const photo = { id: ++last, file, icon: canvas(96, 96) };
+  try {
+    const image = await createImageBitmap(file);
+    copy(image, photo.icon);
+    image.close();
+  } catch { tell('say', `${file.name}: This file is not a photo the browser can open.`); return; }
+  photos.set(photo.id, photo);
+  tell('layer', photo.id);
+};
 let over = 0;
 const holdsFiles = (e) => e.dataTransfer?.types.includes('Files');
 addEventListener('dragenter', (e) => { if (holdsFiles(e)) { over++; document.body.classList.add('over'); } });

@@ -7,6 +7,8 @@ void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Positio
 const FRAGMENT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D;
 uniform sampler2D photo; uniform sampler3D table; uniform sampler2D glow; uniform sampler2D tile; uniform sampler2D stamp;
+uniform sampler2D second; uniform sampler2D leak; uniform sampler2D dust;
+uniform vec2 shares; uniform vec2 leakSize; uniform float leakScale; uniform float leakGain; uniform bool dusty; uniform vec3 dustTone;
 uniform ivec2 size; uniform vec2 glowSize; uniform float glowScale; uniform ivec4 box; uniform bool mono;
 uniform float halation; uniform float mist; uniform float vignette; uniform float rough; uniform float cell;
 out vec4 color;
@@ -17,6 +19,7 @@ void main() {
   ivec2 at = ivec2(gl_FragCoord.x, size.y - 1 - int(gl_FragCoord.y));
   vec2 middle = vec2(at) + 0.5;
   vec3 c = light(texelFetch(photo, at, 0).rgb);
+  if (shares.y > 0.0) c = min(c * shares.x + light(texelFetch(second, at, 0).rgb) * shares.y, 1.0);
   if (halation > 0.0 || mist > 0.0) {
     vec4 spread = texture(glow, middle / glowScale / glowSize);
     float ring = spread.a * halation * 3.4 * (1.0 - clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
@@ -27,6 +30,7 @@ void main() {
     float r = dot(d, d) / dot(half_, half_);
     c *= 1.0 - vignette * 0.72 * r * r * (1.5 - 0.5 * r);
   }
+  if (leakGain > 0.0) c += texture(leak, middle / leakScale / leakSize).rgb * leakGain;
   if (at.x >= box.x && at.y >= box.y && at.x < box.z && at.y < box.w) {
     float root = texelFetch(stamp, at - box.xy, 0).r;
     c += root * root * vec3(2.6, 0.4, 0.05);
@@ -39,7 +43,9 @@ void main() {
     vec3 own = mono ? n.rrr : n.r * 0.9 + n.gba * 0.44;
     v += own * rough * found.a;
   }
-  color = vec4(clamp(v, 0.0, 1.0), 1.0);
+  v = clamp(v, 0.0, 1.0);
+  if (dusty) v = mix(v, dustTone, texelFetch(dust, at, 0).r);
+  color = vec4(v, 1.0);
 }`;
 
 export class Film {
@@ -58,7 +64,7 @@ export class Film {
 
   start() {
     const { gl, tile } = this;
-    this.photo = this.table = this.stamp = undefined;
+    this.photo = this.glow = this.table = this.stamp = this.second = this.leak = this.dust = undefined;
     const program = this.program = gl.createProgram();
     for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
       const s = gl.createShader(kind);
@@ -84,6 +90,7 @@ export class Film {
     for (const [unit, [name, kind, filter, wrap]] of [
       ['photo', flat, gl.NEAREST, gl.CLAMP_TO_EDGE], ['table', gl.TEXTURE_3D, gl.LINEAR, gl.CLAMP_TO_EDGE],
       ['glow', flat, gl.LINEAR, gl.CLAMP_TO_EDGE], ['tile', flat, gl.LINEAR, gl.REPEAT], ['stamp', flat, gl.NEAREST, gl.CLAMP_TO_EDGE],
+      ['second', flat, gl.NEAREST, gl.CLAMP_TO_EDGE], ['leak', flat, gl.LINEAR, gl.CLAMP_TO_EDGE], ['dust', flat, gl.NEAREST, gl.CLAMP_TO_EDGE],
     ].entries()) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(kind, gl.createTexture());
@@ -100,7 +107,7 @@ export class Film {
 
   use(name) { this.gl.activeTexture(this.gl.TEXTURE0 + this.units[name]); }
 
-  /** `photo` is `{ pixels, width, height, glow }`, with the glow map from the core. */
+  /** `photo` is `{ pixels, width, height }`. */
   setPhoto(photo) {
     if (this.photo === photo) return;
     const gl = this.gl;
@@ -109,8 +116,39 @@ export class Film {
     this.canvas.height = photo.height;
     this.use('photo');
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, photo.width, photo.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, photo.pixels);
-    this.use('glow');
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, photo.glow.width, photo.glow.height, 0, gl.RGBA, gl.FLOAT, photo.glow.texels);
+  }
+
+  /** The core's glow map for the photo, or for both photos of a double exposure. */
+  setGlow(glow) { this.setMap('glow', glow); }
+  /** The core's light leak, or null for none. */
+  setLeak(leak) { this.setMap('leak', leak); }
+  setMap(name, map) {
+    if (this[name] === map) return;
+    this[name] = map;
+    if (!map) return;
+    const gl = this.gl;
+    this.use(name);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, map.width, map.height, 0, gl.RGBA, gl.FLOAT, map.texels);
+  }
+
+  /** The pixels of a second photo as large as the first, or null for none. */
+  setSecond(pixels) {
+    if (this.second === pixels) return;
+    this.second = pixels;
+    if (!pixels) return;
+    const gl = this.gl;
+    this.use('second');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.photo.width, this.photo.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  }
+
+  /** The core's dust, a byte for each pixel of the photo, or null for none. */
+  setDust(mask) {
+    if (this.dust === mask) return;
+    this.dust = mask;
+    if (!mask) return;
+    const gl = this.gl;
+    this.use('dust');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, this.photo.width, this.photo.height, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
   }
 
   setTable(table) {
@@ -131,14 +169,22 @@ export class Film {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, right - left, bottom - top, 0, gl.RED, gl.UNSIGNED_BYTE, stamp.mask);
   }
 
-  /** Draws with `effects` (grain, halation, mist and vignette). `cell` is the core's grain size for this photo. */
-  draw(effects, mono, cell) {
-    const { gl, at, photo } = this;
+  /** Draws with `effects`: every tweak from the grain on. `cell` is the core's grain size for this photo. */
+  draw(effects, { mono, slide }, cell) {
+    const { gl, at, photo, glow, leak } = this;
     gl.viewport(0, 0, photo.width, photo.height);
     gl.uniform2i(at.size, photo.width, photo.height);
-    gl.uniform2f(at.glowSize, photo.glow.width, photo.glow.height);
-    gl.uniform1f(at.glowScale, photo.glow.scale);
+    gl.uniform2f(at.glowSize, glow.width, glow.height);
+    gl.uniform1f(at.glowScale, glow.scale);
     gl.uniform4i(at.box, ...(this.stamp ? this.stamp.box : [0, 0, 0, 0]));
+    // The same sums as `shares`, `leak_gain` and the two colours of dust in the core.
+    const { blend = 0, leakStrength = 0 } = effects, more = 1 + 0.8 * blend * (1 - blend);
+    gl.uniform2f(at.shares, this.second ? (1 - blend) * more : 1, this.second ? blend * more : 0);
+    gl.uniform1f(at.leakGain, leak ? leakStrength * leakStrength * 2.8 : 0);
+    gl.uniform2f(at.leakSize, leak?.width ?? 1, leak?.height ?? 1);
+    gl.uniform1f(at.leakScale, leak?.scale ?? 1);
+    gl.uniform1i(at.dusty, this.dust ? 1 : 0);
+    gl.uniform3f(at.dustTone, ...(slide ? [16, 14, 13] : [247, 243, 235]).map((v) => v / 255));
     gl.uniform1i(at.mono, mono ? 1 : 0);
     gl.uniform1f(at.halation, effects.halation);
     gl.uniform1f(at.mist, effects.mist);
