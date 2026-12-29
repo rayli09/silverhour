@@ -3,7 +3,7 @@ on: { push: { branches: [claude/safari-probe] } }
 permissions: { contents: write }
 jobs:
   mac:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -12,7 +12,7 @@ jobs:
           node probe/probe.mjs || true
       - run: |
           xcrun simctl list devices available | tee probe/devices.log
-          id=$(xcrun simctl list devices available | grep -E "iPhone 1[56]" | head -1 | grep -oE "[0-9A-F-]{36}")
+          id=$(xcrun simctl list devices available | grep -E "iPhone 1[67]" | head -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
           xcrun simctl openurl "$id" https://silverhour.rdotli.workers.dev/
           sleep 45; xcrun simctl io "$id" screenshot probe/sim-1.png
