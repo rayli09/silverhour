@@ -1,0 +1,24 @@
+name: Probe
+on: { push: { branches: [claude/safari-probe] } }
+permissions: { contents: write }
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          npm i --no-save playwright && npx playwright install webkit
+          node probe/probe.mjs || true
+      - run: |
+          xcrun simctl list devices available | tee probe/devices.log
+          id=$(xcrun simctl list devices available | grep -E "iPhone 1[56]" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+          xcrun simctl openurl "$id" https://silverhour.rdotli.workers.dev/
+          sleep 45; xcrun simctl io "$id" screenshot probe/sim-1.png
+          sleep 40; xcrun simctl io "$id" screenshot probe/sim-2.png
+      - if: always()
+        run: |
+          rm -rf node_modules
+          git config user.name probe; git config user.email probe@users.noreply.github.com
+          git switch -c claude/safari-probe-out; git add -A probe; git commit -qm "Probe results"; git push -f origin claude/safari-probe-out
