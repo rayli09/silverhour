@@ -3,22 +3,23 @@ on: { push: { branches: [claude/safari-probe] } }
 permissions: { contents: write }
 jobs:
   mac:
-    runs-on: macos-26
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - run: |
-          npm i --no-save playwright && npx playwright install webkit
-          node probe/probe.mjs || true
-      - run: |
-          xcrun simctl list devices available | tee probe/devices.log
-          id=$(xcrun simctl list devices available | grep -E "iPhone 1[67]" | head -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
-          xcrun simctl openurl "$id" https://silverhour.rdotli.workers.dev/
-          sleep 45; xcrun simctl io "$id" screenshot probe/sim-1.png
-          sleep 40; xcrun simctl io "$id" screenshot probe/sim-2.png
+          node sim/serve.mjs & sleep 1
+          touch sim/ios.log
+          xcrun simctl list devices available > sim/devices.log
+          id=$(grep -E "iPhone 1[67]" sim/devices.log | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1
+          sleep 20
+          for i in 1 2 3 4 5; do xcrun simctl openurl "$id" http://localhost:8080/ && break; sleep 20; done
+          for i in $(seq 1 30); do sleep 5; xcrun simctl io "$id" screenshot "sim/s-$i.png" >/dev/null 2>&1; grep -q '^end' sim/ios.log && break; done
+          cat sim/ios.log
       - if: always()
         run: |
-          rm -rf node_modules
+          mkdir out; for f in sim/s-*.png; do sips -Z 700 "$f" >/dev/null; done; cp sim/*.png sim/*.log out/
           git config user.name probe; git config user.email probe@users.noreply.github.com
-          git switch -c claude/safari-probe-out; git add -A probe; git commit -qm "Probe results"; git push -f origin claude/safari-probe-out
+          git switch --orphan claude/safari-probe-out-${{ matrix.os }}; git add -f out; git commit -qm "Probe results"; git push -f origin claude/safari-probe-out-${{ matrix.os }}
