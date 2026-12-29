@@ -204,6 +204,24 @@ async function share() {
   }
 }
 
+// Recipes. The interface writes and reads them, see app/src/recipe.blood.
+
+const KEPT = 'silverhour.recipes';
+function kept() { try { tell('kept', localStorage.getItem(KEPT) ?? ''); } catch { /* Then there are none. */ } }
+/** A recipe in the address, after the #, so it isn't sent to any server. */
+function given() {
+  if (!location.hash.startsWith('#camera=')) return;
+  try { tell('given', decodeURIComponent(location.hash.slice(1))); } catch { tell('say', 'This link is damaged.'); }
+}
+async function link(title, text) {
+  const url = `${location.origin}${location.pathname}#${encodeURI(text).replace(/[#'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`;
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title, url }); return; }
+    await navigator.clipboard.writeText(url);
+    tell('noted', 'Link copied');
+  } catch (error) { if (error.name !== 'AbortError') tell('noted', url); }
+}
+
 // What the interface can ask for
 
 const orders = {
@@ -214,6 +232,9 @@ const orders = {
   save: (data) => save(data.split('\n')),
   share: () => share(),
   dialog(what) { if (what === 'open') $('save').showModal(); else $('save').close(); },
+  book(what) { if (what === 'open') $('book').showModal(); else $('book').close(); },
+  keep(lines) { try { localStorage.setItem(KEPT, lines); } catch { tell('noted', 'This browser does not let Silverhour save recipes.'); } },
+  link: (data) => link(...data.split('\n')),
   reveal: (selector) => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
 };
 globalThis.__bw_hooks = {
@@ -248,6 +269,11 @@ addEventListener('focusin', (e) => { if (e.target.matches('.value')) e.target.se
 addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.value')) e.target.blur(); });
 addEventListener('contextmenu', (e) => { if (e.target.id === 'compare') e.preventDefault(); });
 $('save').addEventListener('close', () => { done = []; tell('closed'); });
+$('book').addEventListener('close', () => tell('shut'));
+$('book').addEventListener('click', (e) => { if (e.target.id === 'book') e.target.close(); });
+$('book').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'recipe-name') $('keep').click(); });
+addEventListener('hashchange', given);
+addEventListener('storage', (e) => { if (e.key === KEPT) kept(); });
 
 /** The interface. It can take clicks before the film core is there. */
 const up = steady('app.wasm').then((bytes) => WebAssembly.compile(bytes)).then((app) => mountWasm(app, document.body, { resume: true }))
@@ -259,6 +285,7 @@ const started = (async () => {
   film = new Film($('view'), about.tile, () => { if (want) refresh(); });
   small = new Film(canvas(1, 1), about.tile);
 })();
+up.then(() => { kept(); given(); }, () => {});
 // What people did while the page was still loading. The script in index.html kept it.
 take();
 up.then(() => { if (boot.sample) document.querySelector(`[data-sample=${boot.sample}]`).click(); }, () => {});
