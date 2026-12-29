@@ -37,10 +37,6 @@ export async function loadCore(bytes) {
       const [grain, grainSize, halation, mist, vignette] = fx.map(Number);
       return { id, name, camera, note, mono: kind === 'mono', frame: Number(frame), effects: { grain, grainSize, halation, mist, vignette } };
     }),
-    frames: () => lines(e.frame_list).map((line) => {
-      const [side, bottom, ...card] = line.map(Number);
-      return { side, bottom, card };
-    }),
     table(filter, tweaks) {
       const t = packed(tweaks), count = SIDE ** 3 * 4;
       return borrow([t, count * 4], (a, out) => { check(e.bake_table(filter, a, t.length, out, count)); return floats(out, count); });
