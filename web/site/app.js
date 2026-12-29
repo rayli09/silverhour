@@ -97,6 +97,8 @@ async function ready(photo) {
 
 /** Draws the newest edit. While one drawing is under way, later calls only ask for another. */
 async function refresh() {
+  // The controls answer at once, even while a drawing is under way.
+  if (now) controls(now);
   again = true;
   if (drawing) return;
   drawing = true;
@@ -111,8 +113,8 @@ async function refresh() {
 
 async function draw(photo) {
   const { edit } = photo;
-  controls(photo);
   await ready(photo);
+  if (photo === now) controls(photo);
   const plain = comparing, filter = plain ? 0 : edit.filter, tweaks = plain ? defaults(filters[0]) : edit.tweaks, day = plain ? 0 : edit.day;
   const key = colourKey({ filter, tweaks });
   if (plain) await sample(0);
