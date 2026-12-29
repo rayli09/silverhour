@@ -26,7 +26,10 @@ h1 { font-size: 15px; font-weight: 560; letter-spacing: -.01em; display: flex; a
 .main { background: var(--ink); color: #111; font-weight: 560; height: 34px; padding: 0 16px; border-radius: var(--round); transition: background .12s; }
 .main:hover:not(:disabled) { background: #fff; }
 .main:active:not(:disabled) { background: #cfcfcf; }
-#export { justify-self: end; }
+.end { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 8px; }
+#source { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--round); color: var(--soft); transition: background .12s, color .12s; }
+#source:hover { background: var(--raised); color: var(--ink); }
+#source svg { fill: currentColor; stroke: none; }
 .quiet { height: 34px; padding: 0 14px; border-radius: var(--round); color: var(--soft); }
 .quiet:hover { background: var(--raised); color: var(--ink); }
 
@@ -208,6 +211,9 @@ dialog .check { margin-top: 14px; }
   header { padding: 0 12px; grid-template-columns: auto 1fr auto; gap: 8px; }
   .tools { justify-content: flex-end; gap: 0; }
   h1 { font-size: 14px; }
+  /* The buttons for the photo need the room. The first screen keeps the link. */
+  [data-view=edit] #source { display: none; }
+  #source { width: 44px; height: 44px; }
   .tool { width: 44px; height: 44px; padding: 0; justify-content: center; }
   .tool span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   main { grid-template: "stage" minmax(0, 1fr) "foot" auto "work" 208px "tabs" auto / minmax(0, 1fr); }
