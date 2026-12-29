@@ -47,7 +47,7 @@ async function ready(photo, turns) {
   [photo.preview, photo.thumb] = await ask('open', photo.file, turns, [PREVIEW, THUMB]);
   photo.turned = turns;
 }
-/** Opens files. `look` is the filter to open them in, when it isn't up to the interface. */
+/** Opens files. `look` is the camera and film to open them in, when it isn't up to the interface. */
 async function add(files, look = '') {
   await started;
   let first = 1;
@@ -62,7 +62,7 @@ async function add(files, look = '') {
     first = 0;
   }
 }
-/** Opens a sample photo in its filter. */
+/** Opens a sample photo in its camera. */
 async function sample(name, look, taken, place) {
   try {
     const answer = await fetch(`samples/${name}.jpg`);
@@ -76,10 +76,10 @@ async function sample(name, look, taken, place) {
 
 // Drawing
 
-let filters, film, small, want = null, drawing = false, again = false;
+let cameras, film, small, want = null, drawing = false, again = false;
 const stock = [];
-/** The filter's table as it was made. */
-const stocked = async (index) => (stock[index] ??= await ask('table', index, defaults(filters[index])));
+/** The table of a film as it was made. */
+const stocked = async (loaded) => (stock[loaded.film] ??= await ask('table', loaded.film, defaults(loaded)));
 
 /** The film's size on screen depends only on the shorter side, as in the core. */
 const cells = new Map();
@@ -91,8 +91,8 @@ async function cellOf(photo, size) {
 
 /** Reads one edit the interface sent. Its tweaks are in hundredths. */
 function edit(line) {
-  const [id, turns, plain, filter, day, frame, ...tweaks] = line.split(' ').map(Number);
-  return { id, turns, plain, filter, day, frame, tweaks: Object.fromEntries(TWEAKS.map((name, i) => [name, tweaks[i] / 100])) };
+  const [id, turns, plain, camera, roll, day, frame, ...tweaks] = line.split(' ').map(Number);
+  return { id, turns, plain, camera, film: roll, day, frame, tweaks: Object.fromEntries(TWEAKS.map((name, i) => [name, tweaks[i] / 100])) };
 }
 
 /** Draws the newest edit. While one drawing is under way, later calls only ask for another. */
@@ -109,13 +109,13 @@ async function refresh() {
   } catch (error) { tell('say', error.message); } finally { drawing = false; delete document.body.dataset.busy; }
 }
 async function draw(edit, photo) {
-  const { id, turns, plain, filter, day, tweaks } = edit;
+  const { id, turns, plain, camera, film: roll, day, tweaks } = edit;
   await ready(photo, turns);
-  const key = `${filter} ${TWEAKS.slice(0, 9).map((name) => tweaks[name])}`;
-  if (!plain && photo.tableKey !== key) { photo.table = await ask('table', filter, tweaks); photo.tableKey = key; }
+  const key = `${roll} ${TWEAKS.slice(0, 9).map((name) => tweaks[name])}`;
+  if (!plain && photo.tableKey !== key) { photo.table = await ask('table', roll, tweaks); photo.tableKey = key; }
   const stampKey = `${turns} ${day}`;
   if (day && photo.stampKey !== stampKey) { photo.stamp = await ask('stamp', photo.preview.width, photo.preview.height, day); photo.stampKey = stampKey; }
-  const table = plain ? await stocked(0) : photo.table, { mono } = filters[filter], fx = plain ? NO_EFFECTS : tweaks;
+  const table = plain ? await stocked(cameras[0][0]) : photo.table, { mono } = cameras[camera].find((one) => one.film === roll), fx = plain ? NO_EFFECTS : tweaks;
   const [cell, smallCell] = [await cellOf(photo.preview, fx.grainSize), await cellOf(photo.thumb, fx.grainSize)];
   if (want.id !== id) return;
 
@@ -133,28 +133,30 @@ async function draw(edit, photo) {
   copy(small.canvas, photo.icon);
   const shown = document.querySelector(`[data-photo="${id}"]`);
   if (shown) copy(photo.icon, shown);
-  if (looks !== `${id} ${turns}`) await everyLook(edit, photo);
+  if (rack !== `${id} ${turns} ${camera}`) await showRack(edit, photo);
 }
 
-/** Shows the photo in every filter. `looks` is the photo they show now. */
-let looks = '';
-async function everyLook({ id, turns }, photo) {
-  for (const [i, { effects, mono }] of filters.entries()) {
-    const table = await stocked(i), cell = await cellOf(photo.thumb, 0);
+/** Shows the photo on every film the camera takes, and as it came. `rack` is what is on show now. */
+let rack = '';
+async function showRack({ id, turns, camera }, photo) {
+  const cell = await cellOf(photo.thumb, 0);
+  for (const loaded of [cameras[0][0], ...(camera ? cameras[camera] : [])]) {
+    const table = await stocked(loaded);
     if (again) return;
     small.setPhoto(photo.thumb);
     small.setTable(table);
-    small.draw({ ...effects, grain: 0 }, mono, cell);
-    copy(small.canvas, $(`look-${i}`));
+    small.draw({ ...loaded.effects, grain: 0 }, loaded.mono, cell);
+    copy(small.canvas, $(loaded.film ? `roll-${loaded.film}` : 'bare'));
   }
-  looks = `${id} ${turns}`;
+  rack = `${id} ${turns} ${camera}`;
 }
-/** Hangs the samples on the start screen, each developed in its filter. */
+/** Hangs the samples on the start screen, each on its film. */
 async function hang() {
   for (const button of document.querySelectorAll('.sample')) {
     const { sample: name, look } = button.dataset, picture = button.querySelector('canvas');
     const [photo] = await ask('open', await (await fetch(`samples/${name}-small.webp`)).blob(), 0, [640]);
-    const table = await stocked(look), { mono, effects } = filters[look], cell = await cellOf(photo, effects.grainSize);
+    const [camera, roll] = look.split(' ').map(Number), loaded = cameras[camera].find((one) => one.film === roll);
+    const table = await stocked(loaded), { mono, effects } = loaded, cell = await cellOf(photo, effects.grainSize);
     small.setPhoto(photo);
     small.setTable(table);
     small.draw(effects, mono, cell);
@@ -223,7 +225,7 @@ $('save').addEventListener('close', () => tell('closed'));
 /** Resolves when both the interface and the film core are up. */
 const started = (async () => {
   const [about] = await Promise.all([ask('about'), mountWasm('app.wasm', document.body, { resume: true })]);
-  ({ filters } = about);
+  ({ cameras } = about);
   film = new Film($('view'), about.tile);
   small = new Film(canvas(1, 1), about.tile);
 })();

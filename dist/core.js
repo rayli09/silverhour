@@ -33,13 +33,18 @@ export async function loadCore(bytes) {
   const lines = (list) => borrow([8192], (at) => new TextDecoder().decode(copy(at, list(at, 8192) >>> 0)).trimEnd().split('\n').map((l) => l.split('\t')));
 
   return {
-    filters: () => lines(e.filter_list).map(([id, name, camera, note, kind, frame, ...fx]) => {
-      const [grain, grainSize, halation, mist, vignette] = fx.map(Number);
-      return { id, name, camera, note, mono: kind === 'mono', frame: Number(frame), effects: { grain, grainSize, halation, mist, vignette } };
-    }),
-    table(filter, tweaks) {
+    /** For each camera, the films it takes: `{ film, mono, effects }`, with the one it comes with first. */
+    cameras() {
+      const all = [];
+      for (const [camera, film, kind, ...fx] of lines(e.camera_list)) {
+        const [grain, grainSize, halation, mist, vignette] = fx.map(Number);
+        (all[camera] ??= []).push({ film: Number(film), mono: kind === 'mono', effects: { grain, grainSize, halation, mist, vignette } });
+      }
+      return all;
+    },
+    table(film, tweaks) {
       const t = packed(tweaks), count = SIDE ** 3 * 4;
-      return borrow([t, count * 4], (a, out) => { check(e.bake_table(filter, a, t.length, out, count)); return floats(out, count); });
+      return borrow([t, count * 4], (a, out) => { check(e.bake_table(film, a, t.length, out, count)); return floats(out, count); });
     },
     grainTile: () => borrow([512 * 512 * 4], (out) => copy(out, e.grain_tile(out, 512 * 512 * 4) >>> 0)),
     grainCell: (width, height, size) => e.grain_cell(width, height, size),
@@ -57,14 +62,14 @@ export async function loadCore(bytes) {
       const [left, top, right, bottom] = box, size = (right - left) * (bottom - top);
       return borrow([size], (out) => { check(e.stamp_mask(width, height, day, out, size)); return { box, mask: copy(out, size) }; });
     },
-    develop(filter, tweaks, pixels, width, height, day) {
+    develop(film, tweaks, pixels, width, height, day) {
       const t = packed(tweaks);
-      return borrow([t, pixels], (a, p) => { check(e.develop_photo(filter, a, t.length, p, pixels.length, width, height, day)); return copy(p, pixels.length); });
+      return borrow([t, pixels], (a, p) => { check(e.develop_photo(film, a, t.length, p, pixels.length, width, height, day)); return copy(p, pixels.length); });
     },
-    export(filter, tweaks, pixels, width, height, day, frame) {
+    export(film, tweaks, pixels, width, height, day, frame) {
       const t = packed(tweaks), room = Math.ceil(pixels.length * 0.75) + 65536;
       return borrow([t, pixels, room], (a, p, out) => {
-        const size = e.export_photo(filter, a, t.length, p, pixels.length, width, height, day, frame, out, room) >>> 0;
+        const size = e.export_photo(film, a, t.length, p, pixels.length, width, height, day, frame, out, room) >>> 0;
         if (size === 0) throw new Error('This photo could not be exported.');
         return copy(out, size);
       });
@@ -72,7 +77,7 @@ export async function loadCore(bytes) {
   };
 }
 
-/** A filter's own settings, before anyone changes them. */
-export const defaults = (filter) => ({
-  strength: 1, exposure: 0, warmth: 0, tint: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, fade: 0, ...filter.effects,
+/** The settings of a camera with a film in it, before anyone changes them. */
+export const defaults = (loaded) => ({
+  strength: 1, exposure: 0, warmth: 0, tint: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, fade: 0, ...loaded.effects,
 });
