@@ -27,3 +27,29 @@ jobs:
       - name: Test the web app
         working-directory: web/test
         run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium && npm test
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with: { name: site, path: web/dist }
+
+  # Puts the tested build on the `site` branch. Cloudflare deploys that branch.
+  publish:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    concurrency: publish
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: /tmp/site/dist }
+      - run: |
+          cp web/wrangler.jsonc /tmp/site/
+          git fetch origin site && git switch site || git switch --orphan site
+          git rm -rfq --ignore-unmatch .
+          cp -R /tmp/site/. .
+          git add -A
+          git diff --cached --quiet && exit 0
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git commit -qm "Build of $GITHUB_SHA"
+          git push origin site

@@ -4,6 +4,8 @@
 
 Make your photos look like they came from an old camera. It runs in your browser, and your photos never leave your device.
 
+**[Open Silverhour](https://silverhour.rdotli.workers.dev)**
+
 ![A Greek harbour in the Celadon filter, with the five cameras on the left and the sliders on the right](art/screenshot.webp)
 
 ## Cameras

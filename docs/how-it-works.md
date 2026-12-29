@@ -17,3 +17,7 @@ Steps 2 and 3 are worked out once for a 33×33×33 table, which the preview and 
 - `web/site/` is the page. Its JavaScript draws the preview with WebGL 2, and a test compares that with the core.
 
 To change a filter, edit its numbers in `core/src/filters.blood` and build.
+
+## Deploying
+
+Every push to `main` is built and tested on GitHub. A build that passes goes to the `site` branch, and Cloudflare serves that branch at [silverhour.rdotli.workers.dev](https://silverhour.rdotli.workers.dev).
