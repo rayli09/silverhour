@@ -98,31 +98,54 @@ main { display: grid; min-height: 0; grid-template: "shelf stage panel" minmax(0
 #box .ne::after { right: 15px; top: 15px; border-width: 3px 3px 0 0; }
 #box .sw::after { left: 15px; bottom: 15px; border-width: 0 0 3px 3px; }
 #box .se::after { right: 15px; bottom: 15px; border-width: 0 3px 3px 0; }
-#badge { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: rgba(0, 0, 0, .72); padding: 5px 12px; border-radius: 99px; font-weight: 500; }
+#badge { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); background: rgba(0, 0, 0, .72); padding: 5px 12px; border-radius: 99px; font-weight: 500; }
 #empty { position: absolute; inset: 0; overflow: hidden auto; display: none; padding: 0 max(24px, calc(50% - 590px)) 40px; touch-action: auto; }
 /* The logo, as large as the page: silver light comes in through the pinhole and leaves golden. */
-.beam { position: absolute; left: 0; top: 0; width: 100%; height: 900px; overflow: hidden; pointer-events: none; --pin: 170px; --reach: clamp(526px, 62vw, 940px); }
+.beam { position: absolute; left: 0; top: 0; width: 100%; height: 960px; overflow: hidden; pointer-events: none; --pin: 170px; --reach: clamp(526px, 62vw, 940px); }
 .beam i { position: absolute; left: 50%; }
 .beam .silver { top: 0; width: 358px; height: var(--pin); margin-left: -179px; background: linear-gradient(rgba(110, 127, 139, .35), rgba(201, 213, 220, .8) 70%, #fff); clip-path: polygon(0 0, 100% 0, 50% 100%); }
-.beam .gold { top: var(--pin); width: calc(var(--reach) * 2); height: 550px; margin-left: calc(var(--reach) * -1); filter: drop-shadow(0 0 28px rgba(255, 90, 38, .6)); }
+.beam .gold { top: var(--pin); width: calc(var(--reach) * 2); height: 640px; margin-left: calc(var(--reach) * -1); filter: drop-shadow(0 0 28px rgba(255, 90, 38, .6)); }
 .beam .gold::before { content: ""; position: absolute; inset: 0; background: linear-gradient(#fff6dc, #ffc05c 6%, #f4762a 15%, #d23c14 28%, #b02212 60%, rgba(58, 8, 12, 0)); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .beam .pin { top: var(--pin); width: 280px; height: 280px; margin: -140px 0 0 -140px; background: radial-gradient(closest-side, #fff, rgba(255, 233, 189, .75) 10%, rgba(255, 184, 102, .25) 35%, rgba(255, 154, 64, .07) 65%, transparent); }
 .beam::after { content: ""; position: absolute; inset: 0; background: url(grain.webp) 0 0 / 96px; -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent); }
-.start { position: relative; height: 480px; padding-top: 254px; text-align: center; }
-#empty h2 { font-size: 60px; line-height: 1.1; font-weight: 540; letter-spacing: -.035em; color: #fff; }
-#empty p { color: #fff; font-size: 17px; margin: 6px 0 20px; }
+.start { position: relative; padding: 246px 0 44px; text-align: center; }
+#empty h2 { max-width: 11em; margin: auto; text-wrap: balance; font-size: 60px; line-height: 1.02; font-weight: 540; letter-spacing: -.035em; color: #fff; }
+#empty p { color: #fff; font-size: 17px; margin: 14px auto 22px; text-wrap: balance; }
+#empty p span { display: block; }
 #empty .main { height: 50px; padding: 0 30px; font-size: 17px; background: #fff8ea; box-shadow: 0 8px 40px rgba(255, 106, 42, .6); }
 #empty .main:hover { background: #fff; }
-#empty h3 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-#wall { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 26px 18px; }
+#empty h3 { position: relative; font-size: 20px; font-weight: 560; margin-bottom: 14px; }
+#wall { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.recipe { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--sheet); overflow: hidden; }
 .sample { text-align: left; }
+/* Without the recipe on the left, with it on the right. Pointing at it shows all of it. */
+.both { position: relative; overflow: hidden; margin-bottom: 14px; --cut: 50%; }
+.both .before { position: absolute; inset: 0; height: 100%; clip-path: inset(0 calc(100% - var(--cut)) 0 0); transition: clip-path .35s; }
+.both::before, .both::after { position: absolute; z-index: 1; transition: opacity .2s, transform .35s; }
+.both::before { content: ""; left: var(--cut); top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--gold); }
+.both::after { content: "Before"; left: 12px; bottom: 10px; color: #fff; font-size: 13px; font-weight: 560; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+@media (hover: hover) {
+  .sample:hover .before { clip-path: inset(0 100% 0 0); }
+  .sample:hover .both::before, .sample:hover .both::after { opacity: 0; }
+}
+.sample > strong, .sample > span { padding: 0 18px; }
 .sample:disabled { opacity: .6; cursor: progress; }
-.sample img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 18px; margin-bottom: 10px; background: var(--raised); transition: filter .15s; }
-.sample:hover img { filter: brightness(1.12); }
-.sample strong { font-weight: 580; font-size: 16px; display: block; }
-.sample span { color: #d0ccc8; }
+.sample img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--raised); }
+.sample strong { font-weight: 580; font-size: 21px; line-height: 1.2; letter-spacing: -.015em; display: block; }
+.sample span { color: var(--soft); }
+.recipe ul { list-style: none; padding: 14px 18px 16px; display: grid; gap: 8px; }
+.recipe li { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 12px; }
+.recipe li img { width: 56px; height: 40px; object-fit: contain; }
+.recipe li strong { display: block; font-size: 15px; font-weight: 560; line-height: 1.25; }
+.recipe li span { color: var(--soft); font-size: 13px; }
+.use { margin: auto 18px 18px; height: 42px; border-radius: 99px; background: var(--raised); font-size: 15px; font-weight: 560; transition: background .15s, color .15s; }
+.use:hover { background: var(--button); color: #241203; }
+
+#recipe { position: absolute; left: 20px; right: 20px; top: 12px; text-align: center; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#recipe strong { font-size: 15px; font-weight: 560; color: var(--gold); }
+#recipe span { margin-left: 10px; }
 [data-view=empty] #empty { display: block; }
-[data-view=empty] :is(#shelf, #panel, #foot, #card, .tools, #export, #tabs, #compare) { display: none; }
+[data-view=empty] :is(#shelf, #panel, #foot, #card, .tools, #export, #tabs, #compare, #recipe) { display: none; }
 [data-view=empty] main { grid-template: "stage" minmax(0, 1fr) / minmax(0, 1fr); padding: 0; }
 
 .over #stage::after { content: "Drop to add"; position: absolute; inset: 16px; border: 1.5px solid var(--gold); border-radius: var(--sheet); display: grid; place-items: center; font-size: 24px; font-weight: 560; background: rgba(11, 11, 11, .85); box-shadow: var(--glow), inset 0 0 80px rgba(255, 122, 46, .2); }
@@ -287,8 +310,9 @@ dialog .check { margin-top: 14px; }
   #status { bottom: 280px; }
   #empty { padding: 0 14px 32px; }
   .beam { --pin: 150px; }
-  .start { height: 440px; padding-top: 230px; }
+  .start { padding: 214px 0 32px; }
   #empty h2 { font-size: 42px; }
-  #wall { grid-template-columns: 1fr 1fr; gap: 20px 14px; }
+  #empty p { font-size: 16px; }
+  #wall { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

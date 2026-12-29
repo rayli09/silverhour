@@ -208,7 +208,7 @@ async function share() {
 
 const orders = {
   draw(line) { want = edit(line); refresh(); },
-  choose: () => $('file').click(),
+  choose(look) { recipe = look; $('file').click(); },
   sample: (data) => sample(...data.split('\n')),
   forget: (id) => photos.delete(Number(id)),
   save: (data) => save(data.split('\n')),
@@ -226,7 +226,9 @@ globalThis.__bw_hooks = {
 
 // Input that the web framework has no events for
 
-const take = () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) add(files); };
+/** The camera and film for the photos that are being chosen, or nothing. */
+let recipe = boot.look;
+const take = () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) add(files, recipe); };
 $('file').onchange = take;
 let over = 0;
 const holdsFiles = (e) => e.dataTransfer?.types.includes('Files');
