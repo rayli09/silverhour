@@ -6,15 +6,15 @@ Film filters for your photos, written in [Blood](https://github.com/anomalyco/bl
 
 ## Filters
 
-| | |
-| --- | --- |
-| **Color negative** | Vesper, Marigold, Celadon, Vermilion |
-| **Cinema** | Matinee, Nocturne |
-| **Slide** | Carousel, Alpine |
-| **Black and white** | Press, Pewter |
-| **Instant and digital** | Sunporch, Compact |
+| Filter | Like | Look |
+| --- | --- | --- |
+| Marigold | a Kodak Instamatic | Warm family snapshots with soft corners |
+| Celadon | a Fuji rangefinder | Clean light and cool greens |
+| Press | a Ricoh GR | Hard black and white for the street |
+| Chrome | a Leica M | Slide film: deep reds, dark blue skies |
+| Sunporch | an instant camera | A faded print in its white card |
 
-[NOTICES.md](NOTICES.md) says which film inspired each one.
+These names say what a filter takes after. Silverhour has no connection to the companies: see [NOTICES.md](NOTICES.md).
 
 ## How a photo is developed
 
@@ -28,6 +28,7 @@ Steps 2 and 3 are worked out once for a 33×33×33 table, which the preview and 
 ## Layout
 
 - `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.
+- `art/` draws the camera picture that is modelled in 3D.
 - `web/src/` is what the browser calls, compiled to WebAssembly. It also writes the JPEG.
 - `web/site/` is the page. Its JavaScript draws the preview with WebGL 2, and a test compares that with the core.
 

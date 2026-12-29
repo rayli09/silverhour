@@ -1,22 +1,17 @@
 # Notices
 
-The filters are original models written for Silverhour and tuned by eye. They contain no measured film data and no tables or presets from other projects. Each started from the general character of a well-known film:
+The filters are original models written for Silverhour and tuned by eye. They contain no measured film data and no tables or presets from other projects. Each takes after a kind of camera and the film people remember from it:
 
-| Filter | Inspired by |
-| --- | --- |
-| Vesper | Kodak Portra 400 |
-| Marigold | Kodak Gold 200 |
-| Celadon | Fujifilm Pro 400H |
-| Vermilion | Kodak Ektar 100 |
-| Matinee | Kodak Vision3 250D |
-| Nocturne | Kodak Vision3 500T without its anti-halation layer, as in CineStill 800T |
-| Carousel | Kodak Kodachrome 64 |
-| Alpine | Fujifilm Velvia |
-| Press | Kodak Tri-X 400 |
-| Pewter | Fujifilm Acros |
-| Sunporch | Polaroid SX-70 film |
-| Compact | Early 2000s CCD cameras |
+| Filter | Camera | Film |
+| --- | --- | --- |
+| Marigold | Kodak Instamatic | Kodak Gold |
+| Celadon | Fuji rangefinders | Fujifilm Pro 400H |
+| Press | Ricoh GR | High-contrast black and white |
+| Chrome | Leica M | Kodak Kodachrome |
+| Sunporch | Instant cameras | Instant film |
 
-Film and camera names belong to their owners. They say where an idea came from and don't imply endorsement.
+Kodak, Fuji, Ricoh, Leica and other names belong to their owners. They say what a filter takes after and don't imply endorsement.
+
+The camera pictures are illustrations without logos, not product photos. Marigold's is modelled in `art/kodak.py`. The others come from [OpenDazz](https://github.com/rayli09/open-dazz) (MIT, Copyright (c) 2026 Ray Li).
 
 The page uses the [Geist](https://github.com/vercel/geist-font) typeface under the [SIL Open Font License](licenses/Geist-OFL.txt).

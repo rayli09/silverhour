@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const shots = process.env.SHOTS;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 
 const server = createServer((request, response) => {
   const path = join(dist, normalize(new URL(request.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
@@ -82,7 +82,7 @@ try {
     const pixels = new Uint8Array(c.getImageData(0, 0, w, h).data.buffer), photo = { pixels, width: w, height: h, glow: core.glow(pixels, w, h) };
     const film = new Film(document.createElement('canvas'), core.grainTile()), stamp = core.stamp(w, h, 20261228);
     for (const [i, filter] of core.filters().entries()) {
-      const tweaks = { ...defaults(filter), exposure: .4, warmth: -.2, saturation: .2, ...(i === 6 ? { vignette: -1, grain: 1, mist: 1 } : {}) };
+      const tweaks = { ...defaults(filter), exposure: .4, warmth: -.2, saturation: .2, ...(i === 4 ? { vignette: -1, grain: 1, mist: 1 } : {}) };
       const want = core.develop(i, tweaks, pixels, w, h, 20261228), got = new Uint8Array(w * h * 4);
       film.setPhoto(photo);
       film.setTable(core.table(i, tweaks));
@@ -108,8 +108,8 @@ try {
   await page.setInputFiles('#file', [await scene(page, 'dusk.png', 1800, 1200), await scene(page, 'tall.png', 600, 900)]);
   await page.waitForSelector('.shot:nth-child(2)');
   await settled(page);
-  assert.equal(await page.getAttribute('[data-filter=vesper]', 'aria-pressed'), 'true');
-  const vesper = await look(page);
+  assert.equal(await page.getAttribute('[data-filter=marigold]', 'aria-pressed'), 'true');
+  const first = await look(page);
   if (shots) await page.screenshot({ path: join(shots, 'desktop.png') });
 
   // Filters, the original, tweaks and undo.
@@ -124,7 +124,7 @@ try {
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await settled(page);
-  assert.deepEqual(await look(page), vesper);
+  assert.deepEqual(await look(page), first);
   await page.click('#redo');
   await settled(page);
   assert.deepEqual(await look(page), press);
@@ -135,6 +135,14 @@ try {
   await page.dblclick('[data-key=contrast] label');
   await settled(page);
   assert.equal(await page.inputValue('#s-contrast'), '0');
+
+  // The instant camera brings its white card, and takes it away again.
+  await page.click('[data-filter=sunporch]');
+  assert.equal(await page.getAttribute('[data-frame="3"]', 'aria-pressed'), 'true');
+  await page.click('[data-filter=press]');
+  assert.equal(await page.getAttribute('[data-frame="0"]', 'aria-pressed'), 'true');
+  await settled(page);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.filter img')].filter((i) => i.naturalWidth).length), 5);
 
   // Holding compare shows the photo as it came.
   const box = await page.locator('#compare').boundingBox();
@@ -151,13 +159,13 @@ try {
   // Each photo keeps its own edit, and exports with it.
   await page.click('.shot:nth-child(2) button');
   await settled(page);
-  assert.equal(await page.getAttribute('[data-filter=vesper]', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('[data-filter=marigold]', 'aria-pressed'), 'true');
   await page.click('#turn');
   await page.click('[data-frame="3"]');
   await page.click('.date .check');
   await settled(page);
   await page.click('#export');
-  assert.deepEqual(await download(page), { name: 'tall-vesper.jpg', size: [978, 783] });
+  assert.deepEqual(await download(page), { name: 'tall-marigold.jpg', size: [978, 783] });
   await page.click('.shot:nth-child(1) button');
   await settled(page);
   await page.click('#export');

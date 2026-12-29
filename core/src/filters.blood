@@ -1,12 +1,15 @@
-/// The filters. Each is an original model of a kind of film, tuned by eye; NOTICES.md says what inspired it.
+/// The filters. Each is an original model of how photos from a kind of camera look, tuned by eye. NOTICES.md says more.
 namespace silverhour
 
 pub struct Filter {
     /// Stable, so saved settings keep working.
     pub id: str
     pub name: str
-    pub group: str
+    /// The camera it takes after.
+    pub camera: str
     pub note: str
+    /// The frame that belongs to it.
+    pub frame: Frame
     pub film: Film
     pub effects: Effects
 }
@@ -26,41 +29,18 @@ fn layers(spill: f32) -> [[f32; 3]; 3] {
 }
 
 /// Every filter, in the order people see them. The first is the untouched photo.
-pub fn filters() -> [Filter; 13] {
+pub fn filters() -> [Filter; 6] {
     [
-        Filter { id: "original", name: "Original", group: "", note: "The photo as it came", film: CLEAR, effects: NO_EFFECTS }
-        Filter {
-            id: "vesper"
-            name: "Vesper"
-            group: "Color negative"
-            note: "Soft light and kind skin"
-            film: Film {
-                sense: layers(0.05)
-                tone: [0.02, 0.205, 0.425, 0.63, 0.815, 0.965]
-                shadows: [0.008, 0.0, 0.004]
-                mids: [0.024, 0.008, -0.024]
-                lights: [0.006, 0.002, -0.02]
-                depth: 0.12
-                hues: [
-                    Hue { turn: 3.0, strength: 0.94, light: 0.01 }
-                    Hue { turn: 0.0, strength: 0.88, light: 0.0 }
-                    Hue { turn: -6.0, strength: 0.78, light: 0.0 }
-                    Hue { turn: 0.0, strength: 0.85, light: 0.0 }
-                    Hue { turn: -8.0, strength: 0.82, light: 0.01 }
-                    Hue { turn: 0.0, strength: 0.9, light: 0.0 }
-                ]
-                mono: false
-            }
-            effects: Effects { grain: 0.26, grain_size: 0.35, halation: 0.08, mist: 0.0, vignette: 0.0 }
-        }
+        Filter { id: "original", name: "Original", camera: "", note: "The photo as it came", frame: .None, film: CLEAR, effects: NO_EFFECTS }
         Filter {
             id: "marigold"
             name: "Marigold"
-            group: "Color negative"
-            note: "Late sun, warm and familiar"
+            camera: "a Kodak Instamatic"
+            note: "Warm family snapshots with soft corners"
+            frame: .None
             film: Film {
                 sense: layers(0.04)
-                tone: [0.018, 0.19, 0.42, 0.645, 0.84, 0.975]
+                tone: [0.024, 0.2, 0.43, 0.65, 0.84, 0.965]
                 shadows: [0.012, 0.004, -0.004]
                 mids: [0.05, 0.02, -0.06]
                 lights: [0.012, 0.008, -0.05]
@@ -75,16 +55,17 @@ pub fn filters() -> [Filter; 13] {
                 ]
                 mono: false
             }
-            effects: Effects { grain: 0.34, grain_size: 0.45, halation: 0.1, mist: 0.0, vignette: 0.1 }
+            effects: Effects { grain: 0.42, grain_size: 0.6, halation: 0.14, mist: 0.12, vignette: 0.3 }
         }
         Filter {
             id: "celadon"
             name: "Celadon"
-            group: "Color negative"
-            note: "Airy, with mint greens"
+            camera: "a Fuji rangefinder"
+            note: "Clean light and cool greens"
+            frame: .None
             film: Film {
                 sense: layers(0.05)
-                tone: [0.035, 0.24, 0.47, 0.675, 0.85, 0.975]
+                tone: [0.022, 0.215, 0.445, 0.66, 0.85, 0.98]
                 shadows: [-0.008, 0.008, 0.014]
                 mids: [-0.012, 0.02, 0.01]
                 lights: [0.0, 0.004, -0.004]
@@ -99,85 +80,32 @@ pub fn filters() -> [Filter; 13] {
                 ]
                 mono: false
             }
-            effects: Effects { grain: 0.24, grain_size: 0.35, halation: 0.05, mist: 0.05, vignette: 0.0 }
+            effects: Effects { grain: 0.2, grain_size: 0.3, halation: 0.05, mist: 0.0, vignette: 0.0 }
         }
         Filter {
-            id: "vermilion"
-            name: "Vermilion"
-            group: "Color negative"
-            note: "Clean, sharp and saturated"
+            id: "press"
+            name: "Press"
+            camera: "a Ricoh GR"
+            note: "Hard black and white for the street"
+            frame: .None
             film: Film {
-                sense: layers(0.0)
-                tone: [0.008, 0.17, 0.395, 0.62, 0.825, 0.98]
-                shadows: [0.0, 0.0, 0.004]
-                mids: [0.012, -0.008, 0.004]
+                sense: [[0.3, 0.54, 0.16], NONE, NONE]
+                tone: [0.008, 0.1, 0.335, 0.655, 0.895, 0.985]
+                shadows: [0.0, 0.0, 0.0]
+                mids: [0.0, 0.0, 0.0]
                 lights: [0.0, 0.0, 0.0]
-                depth: 0.38
-                hues: [
-                    Hue { turn: 0.0, strength: 1.15, light: -0.01 }
-                    Hue { turn: 0.0, strength: 1.05, light: 0.0 }
-                    Hue { turn: 2.0, strength: 1.02, light: -0.01 }
-                    Hue { turn: 0.0, strength: 1.1, light: 0.0 }
-                    Hue { turn: 2.0, strength: 1.18, light: -0.02 }
-                    Hue { turn: 0.0, strength: 1.1, light: 0.0 }
-                ]
-                mono: false
+                depth: 0.0
+                hues: [PLAIN; 6]
+                mono: true
             }
-            effects: Effects { grain: 0.12, grain_size: 0.1, halation: 0.05, mist: 0.0, vignette: 0.0 }
+            effects: Effects { grain: 0.6, grain_size: 0.5, halation: 0.06, mist: 0.0, vignette: 0.28 }
         }
         Filter {
-            id: "matinee"
-            name: "Matinee"
-            group: "Cinema"
-            note: "A calm daylight movie print"
-            film: Film {
-                sense: layers(0.06)
-                tone: [0.03, 0.2, 0.405, 0.6, 0.775, 0.935]
-                shadows: [-0.01, 0.008, 0.008]
-                mids: [0.02, 0.008, -0.016]
-                lights: [0.012, 0.004, -0.02]
-                depth: 0.2
-                hues: [
-                    Hue { turn: 2.0, strength: 0.96, light: 0.0 }
-                    Hue { turn: -4.0, strength: 0.85, light: 0.0 }
-                    Hue { turn: -6.0, strength: 0.72, light: -0.01 }
-                    Hue { turn: 0.0, strength: 0.95, light: 0.0 }
-                    Hue { turn: -14.0, strength: 0.88, light: 0.0 }
-                    Hue { turn: 0.0, strength: 0.8, light: 0.0 }
-                ]
-                mono: false
-            }
-            effects: Effects { grain: 0.22, grain_size: 0.3, halation: 0.12, mist: 0.12, vignette: 0.1 }
-        }
-        Filter {
-            id: "nocturne"
-            name: "Nocturne"
-            group: "Cinema"
-            note: "City nights with red halos"
-            film: Film {
-                sense: layers(0.03)
-                tone: [0.025, 0.215, 0.43, 0.635, 0.815, 0.97]
-                shadows: [-0.035, 0.004, 0.045]
-                mids: [-0.11, 0.012, 0.1]
-                lights: [-0.03, 0.004, 0.0]
-                depth: 0.15
-                hues: [
-                    Hue { turn: -2.0, strength: 1.05, light: 0.0 }
-                    Hue { turn: 5.0, strength: 0.85, light: 0.0 }
-                    Hue { turn: 18.0, strength: 0.8, light: 0.0 }
-                    Hue { turn: 0.0, strength: 1.1, light: 0.0 }
-                    Hue { turn: -8.0, strength: 1.0, light: 0.0 }
-                    Hue { turn: 0.0, strength: 1.0, light: 0.0 }
-                ]
-                mono: false
-            }
-            effects: Effects { grain: 0.38, grain_size: 0.5, halation: 0.75, mist: 0.15, vignette: 0.1 }
-        }
-        Filter {
-            id: "carousel"
-            name: "Carousel"
-            group: "Slide"
-            note: "Deep reds and dark skies"
+            id: "chrome"
+            name: "Chrome"
+            camera: "a Leica M"
+            note: "Slide film: deep reds, dark blue skies"
+            frame: .None
             film: Film {
                 sense: layers(0.02)
                 tone: [0.004, 0.145, 0.37, 0.615, 0.83, 0.975]
@@ -195,71 +123,14 @@ pub fn filters() -> [Filter; 13] {
                 ]
                 mono: false
             }
-            effects: Effects { grain: 0.18, grain_size: 0.25, halation: 0.0, mist: 0.0, vignette: 0.15 }
-        }
-        Filter {
-            id: "alpine"
-            name: "Alpine"
-            group: "Slide"
-            note: "Landscapes at full volume"
-            film: Film {
-                sense: layers(-0.02)
-                tone: [0.0, 0.14, 0.375, 0.63, 0.85, 0.985]
-                shadows: [0.0, 0.0, 0.004]
-                mids: [0.016, -0.012, 0.02]
-                lights: [0.0, 0.0, 0.0]
-                depth: 0.42
-                hues: [
-                    Hue { turn: -1.0, strength: 1.15, light: 0.0 }
-                    Hue { turn: 0.0, strength: 1.12, light: 0.0 }
-                    Hue { turn: 4.0, strength: 1.25, light: -0.01 }
-                    Hue { turn: 0.0, strength: 1.2, light: 0.0 }
-                    Hue { turn: 5.0, strength: 1.22, light: -0.03 }
-                    Hue { turn: 0.0, strength: 1.25, light: 0.0 }
-                ]
-                mono: false
-            }
-            effects: Effects { grain: 0.1, grain_size: 0.1, halation: 0.0, mist: 0.0, vignette: 0.12 }
-        }
-        Filter {
-            id: "press"
-            name: "Press"
-            group: "Black and white"
-            note: "Hard light and honest grain"
-            film: Film {
-                sense: [[0.3, 0.54, 0.16], NONE, NONE]
-                tone: [0.02, 0.15, 0.37, 0.63, 0.85, 0.975]
-                shadows: [0.0, 0.0, 0.0]
-                mids: [0.0, 0.0, 0.0]
-                lights: [0.0, 0.0, 0.0]
-                depth: 0.0
-                hues: [PLAIN; 6]
-                mono: true
-            }
-            effects: Effects { grain: 0.55, grain_size: 0.55, halation: 0.1, mist: 0.0, vignette: 0.15 }
-        }
-        Filter {
-            id: "pewter"
-            name: "Pewter"
-            group: "Black and white"
-            note: "Smooth, silvery and quiet"
-            film: Film {
-                sense: [[0.2, 0.6, 0.2], NONE, NONE]
-                tone: [0.01, 0.17, 0.385, 0.605, 0.81, 0.965]
-                shadows: [0.0, 0.0, 0.0]
-                mids: [0.0, 0.0, 0.0]
-                lights: [0.0, 0.0, 0.0]
-                depth: 0.0
-                hues: [PLAIN; 6]
-                mono: true
-            }
-            effects: Effects { grain: 0.18, grain_size: 0.15, halation: 0.0, mist: 0.0, vignette: 0.05 }
+            effects: Effects { grain: 0.16, grain_size: 0.25, halation: 0.04, mist: 0.0, vignette: 0.2 }
         }
         Filter {
             id: "sunporch"
             name: "Sunporch"
-            group: "Instant and digital"
-            note: "A faded instant print"
+            camera: "an instant camera"
+            note: "A faded print in its white card"
+            frame: .Instant
             film: Film {
                 sense: layers(0.08)
                 tone: [0.085, 0.25, 0.445, 0.62, 0.775, 0.9]
@@ -278,30 +149,6 @@ pub fn filters() -> [Filter; 13] {
                 mono: false
             }
             effects: Effects { grain: 0.24, grain_size: 0.8, halation: 0.1, mist: 0.35, vignette: 0.35 }
-        }
-        Filter {
-            id: "compact"
-            name: "Compact"
-            group: "Instant and digital"
-            note: "An early digital pocket camera"
-            film: Film {
-                sense: layers(0.0)
-                tone: [0.0, 0.17, 0.42, 0.69, 0.91, 1.0]
-                shadows: [0.0, -0.004, 0.012]
-                mids: [0.0, -0.008, 0.028]
-                lights: [0.0, 0.0, 0.0]
-                depth: 0.1
-                hues: [
-                    Hue { turn: -6.0, strength: 1.1, light: 0.01 }
-                    Hue { turn: 3.0, strength: 1.05, light: 0.0 }
-                    Hue { turn: 6.0, strength: 1.08, light: 0.0 }
-                    Hue { turn: -4.0, strength: 1.15, light: 0.0 }
-                    Hue { turn: -10.0, strength: 1.2, light: 0.0 }
-                    Hue { turn: 0.0, strength: 1.1, light: 0.0 }
-                ]
-                mono: false
-            }
-            effects: Effects { grain: 0.14, grain_size: 0.0, halation: 0.0, mist: 0.1, vignette: 0.1 }
         }
     ]
 }

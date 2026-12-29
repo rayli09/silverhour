@@ -28,7 +28,7 @@ test "every filter gets brighter as the light does, and stays in range" {
     }
 }
 
-test "filter ids are unique, and only the two silver films have no colour" {
+test "filter ids are unique, and only the silver film has no colour" {
     let all = filters()
     let grey: u64 = 0
     for i in 0..all.len() {
@@ -36,7 +36,7 @@ test "filter ids are unique, and only the two silver films have no colour" {
         let out = print(all[i].film, NO_TWEAKS, [0.6, 0.2, 0.05])
         if out[0] == out[1] && out[1] == out[2] { grey += 1; assert all[i].film.mono }
     }
-    assert grey == 2
+    assert grey == 1
 }
 
 test "extra dye darkens a colour but keeps its hue" {
@@ -90,6 +90,6 @@ test "tweaks go the way their names say" {
 test "a filter at no strength is the photo" {
     let t = NO_TWEAKS
     t.strength = 0.0
-    let out = print(film_of("alpine"), t, [to_light(0.7), to_light(0.4), to_light(0.2)])
+    let out = print(film_of("chrome"), t, [to_light(0.7), to_light(0.4), to_light(0.2)])
     assert std.f32.abs(out[0] - 0.7) < 0.002 && std.f32.abs(out[1] - 0.4) < 0.002 && std.f32.abs(out[2] - 0.2) < 0.002
 }

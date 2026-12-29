@@ -33,9 +33,9 @@ export async function loadCore(bytes) {
   const lines = (list) => borrow([8192], (at) => new TextDecoder().decode(copy(at, list(at, 8192) >>> 0)).trimEnd().split('\n').map((l) => l.split('\t')));
 
   return {
-    filters: () => lines(e.filter_list).map(([id, name, group, note, kind, ...fx]) => {
+    filters: () => lines(e.filter_list).map(([id, name, camera, note, kind, frame, ...fx]) => {
       const [grain, grainSize, halation, mist, vignette] = fx.map(Number);
-      return { id, name, group, note, mono: kind === 'mono', effects: { grain, grainSize, halation, mist, vignette } };
+      return { id, name, camera, note, mono: kind === 'mono', frame: Number(frame), effects: { grain, grainSize, halation, mist, vignette } };
     }),
     frames: () => lines(e.frame_list).map((line) => {
       const [side, bottom, ...card] = line.map(Number);

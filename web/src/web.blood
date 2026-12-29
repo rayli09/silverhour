@@ -33,14 +33,17 @@ fn give(bytes: [u8], mut out: [u8]) -> u32 {
     bytes.len().to_u32()
 }
 
-/// Lists the filters: a line each, with the id, name, group, note, `mono` or `color`, and the five effects, split by tabs.
+/// Lists the filters: a line each, with the id, name, camera, note, `mono` or `color`, the frame, and the five effects, split by tabs.
 @export("filter_list")
 pub fn filter_list(mut out: [u8]) -> u32 {
     let text = ""
+    let frames = silverhour.Frame.all()
     for f in silverhour.filters() {
         let fx = f.effects
         let kind = if f.film.mono { "mono" } else { "color" }
-        text = "${text}${f.id}\t${f.name}\t${f.group}\t${f.note}\t${kind}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
+        let frame: u32 = 0
+        for i in 0..frames.len() { if frames[i] == f.frame { frame = i.to_u32() } }
+        text = "${text}${f.id}\t${f.name}\t${f.camera}\t${f.note}\t${kind}\t${frame}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
     }
     give(std.bytes.of_str(text), mut out)
 }

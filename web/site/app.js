@@ -66,10 +66,11 @@ function step(from, to) {
   refresh();
 }
 function pick(index) {
-  const { filter, tweaks } = now.edit, was = filters[filter].effects, next = { ...tweaks, strength: 1 };
+  const { filter, tweaks, frame } = now.edit, was = filters[filter].effects, next = { ...tweaks, strength: 1 };
   // Effects follow the new film, except the ones a person set.
   for (const key of EFFECTS) if (tweaks[key] === was[key]) next[key] = filters[index].effects[key];
-  change({ filter: index, tweaks: next });
+  // So does the frame.
+  change({ filter: index, tweaks: next, frame: frame === filters[filter].frame ? filters[index].frame : frame });
 }
 const tweak = (key, value, run) => change({ tweaks: { ...now.edit.tweaks, [key]: value } }, run);
 
@@ -269,19 +270,14 @@ function slider(key, label, low, high) {
 }
 
 function build() {
-  const groups = new Map();
   filters.forEach((filter, i) => {
     filter.icon = make('canvas', { width: 208, height: 208 });
-    const button = filter.button = make('button', { className: 'filter', title: filter.note }, filter.icon, make('span', { textContent: filter.name }));
+    const words = make('span', {}, make('strong', { textContent: filter.name }), filter.camera ? `Like ${filter.camera}` : filter.note);
+    const button = filter.button = make('button', { className: 'filter', title: filter.note }, filter.icon, words);
+    if (filter.camera) button.prepend(make('img', { src: `cameras/${filter.id}.webp`, alt: '' }));
     button.dataset.filter = filter.id;
     button.addEventListener('click', () => pick(i));
-    if (!groups.has(filter.group)) {
-      const set = make('div', { className: 'set' });
-      groups.set(filter.group, set);
-      if (filter.group) $('filters').append(make('h2', { textContent: filter.group }));
-      $('filters').append(set);
-    }
-    groups.get(filter.group).append(button);
+    $('filters').append(button);
   });
 
   for (const { title, tab, sliders: list } of SECTIONS) {
@@ -347,6 +343,7 @@ async function add(files) {
       edit: { filter: first ? 1 : (now?.edit.filter ?? 1), tweaks: null, day: 0, frame: 0, turns: 0 },
     };
     photo.edit.tweaks = defaults(filters[photo.edit.filter]);
+    photo.edit.frame = filters[photo.edit.filter].frame;
     try { await ready(photo); } catch (error) { say(`${file.name}: ${error.message}`); continue; }
     opened++;
     photo.tab = make('button', { title: file.name }, photo.icon);
