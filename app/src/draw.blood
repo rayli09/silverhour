@@ -123,7 +123,7 @@ fn draw_shelf(s: State, mut v: web.View<Msg>) {
                     v.data("camera", camera.id)
                     v.aria("pressed", flag(i.to_u32() == e.camera))
                     v.on_click(.Pick(i.to_u32()))
-                    if i == 0 { sample_of(mut v, "bare") } else { v.img("cameras/${camera.id}.webp", "") { _ => () } }
+                    if i == 0 { sample_of(mut v, "bare") } else { v.img("cameras/${camera.id}.webp", "") { v => v.attr("loading", "lazy") } }
                     v.span { v =>
                         if !camera.maker.is_empty() { v.small { v => v.text("${camera.maker} ") } }
                         v.strong { v => v.text(camera.name) }
@@ -148,7 +148,7 @@ fn draw_shelf(s: State, mut v: web.View<Msg>) {
                     v.title_attr("${film.maker} ${film.name}")
                     v.aria("pressed", flag(place == e.film))
                     v.on_click(.Load(place))
-                    v.img("films/${film.id}.webp", "") { _ => () }
+                    v.img("films/${film.id}.webp", "") { v => v.attr("loading", "lazy") }
                     v.span { v =>
                         v.strong { v => v.text(film.name) }
                         v.text(film.note)
@@ -245,15 +245,12 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
                 v.button { v =>
                     v.class("sample")
                     v.data("sample", one.id)
-                    v.data("look", "${one.camera} ${one.film}")
                     v.disabled(s.trying == .Some(i))
                     v.on_click(.Try(i))
-                    v.canvas { v =>
-                        v.width_attr("480")
-                        v.height_attr("360")
-                    }
+                    v.img("samples/${one.id}-film.jpg", "") { v => v.width_attr("480"); v.height_attr("360"); v.attr("loading", "lazy"); v.attr("fetchpriority", "low") }
                     v.strong { v => v.text(one.place) }
                     v.span { v => 
+                        if s.trying == .Some(i) { v.text("Opening…"); return }
                         let camera = all[one.camera.to_u64()]
                         let film = films[one.film.to_u64()]
                         v.text("${camera.maker} ${camera.name}, ${film.name}")

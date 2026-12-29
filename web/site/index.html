@@ -5,16 +5,43 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#151515">
 <meta name="description" content="Old cameras and films for your photos, in the browser. Nothing is uploaded.">
+<!-- base: web/build.sh names the folder of this version here, so browsers can keep its files for good. -->
 <title>Silverhour</title>
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
-<link rel="preload" href="app.wasm" as="fetch" crossorigin>
 <link rel="modulepreload" href="blood-dom.js">
+<link rel="modulepreload" href="film.js">
+<link rel="modulepreload" href="core.js">
+<link rel="modulepreload" href="steady.js">
 </head>
 <body data-view="empty" data-tab="camera">
 <!-- app/ draws the page. web/build.sh puts its first screen here. -->
 <input id="file" type="file" accept="image/*" multiple hidden>
-<script type="module" src="app.js"></script>
+<div id="boot" role="status" hidden><p></p><button class="main" hidden>Try again</button></div>
+<script>
+// The page shows before its scripts have loaded. This keeps what people press until then, and says so when loading is slow.
+var boot = (function () {
+  var box = document.getElementById('boot'), note = box.firstChild, again = box.lastChild, slow;
+  function say(text, retry) { note.textContent = text; again.hidden = !retry; box.hidden = false; }
+  function wait() { say('Getting the films ready…'); }
+  again.onclick = function () { location.reload(); };
+  slow = [setTimeout(function () { say('Slow connection. Still loading…'); }, 8000), setTimeout(function () { say('This is taking long. Your connection may be too weak.', true); }, 45000)];
+  document.addEventListener('click', function (e) {
+    if ('mounted' in document.body.dataset || !e.target.closest) return;
+    var sample = e.target.closest('.sample');
+    if (e.target.closest('#choose')) document.getElementById('file').click();
+    if (sample) { boot.sample = sample.dataset.sample; wait(); }
+  });
+  document.getElementById('file').addEventListener('change', function () { if (!('ready' in document.body.dataset)) wait(); });
+  function stop() { slow.forEach(clearTimeout); }
+  return {
+    sample: '',
+    done: function () { stop(); box.hidden = true; },
+    fail: function (why) { stop(); say('Silverhour could not finish loading. ' + why, true); }
+  };
+})();
+</script>
+<script type="module" src="app.js" onerror="boot.fail('Check your connection.')"></script>
 </body>
 </html>

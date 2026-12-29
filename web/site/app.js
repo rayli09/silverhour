@@ -3,6 +3,7 @@
 import { mountWasm } from './blood-dom.js';
 import { Film } from './film.js';
 import { defaults, TWEAKS } from './core.js';
+import { steady } from './steady.js';
 
 const $ = (id) => document.getElementById(id);
 const PREVIEW = Math.min(2560, Math.max(1600, Math.round(Math.max(screen.width, screen.height) * devicePixelRatio)));
@@ -10,7 +11,7 @@ const THUMB = 240;
 const NO_EFFECTS = { grain: 0, grainSize: 0, halation: 0, mist: 0, vignette: 0 };
 
 /** Tells the interface something. Until it is up, only a failure to start has to be shown. */
-let tell = (event, text) => { if (event === 'trouble') $('empty').textContent = `Silverhour could not start. ${text}`; };
+let tell = (event, text) => { if (event === 'trouble') boot.fail(text); };
 
 /** Asks a darkroom worker to do a job. */
 function hire() {
@@ -65,11 +66,10 @@ async function add(files, look = '') {
 /** Opens a sample photo in its camera. */
 async function sample(name, look, taken, place) {
   try {
-    const answer = await fetch(`samples/${name}.jpg`);
-    if (!answer.ok) throw new Error();
+    const photo = await steady(`samples/${name}.webp`);
     // Noon, so the date is the same in every time zone nearby.
     const lastModified = new Date(`${taken.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3')}T12:00`);
-    await add([new File([await answer.blob()], `${name}.jpg`, { type: 'image/jpeg', lastModified })], look);
+    await add([new File([photo], `${name}.webp`, { type: 'image/webp', lastModified })], look);
   } catch { tell('say', `${place} could not be loaded. Check your connection.`); }
   tell('tried');
 }
@@ -150,22 +150,6 @@ async function showRack({ id, turns, camera }, photo) {
   }
   rack = `${id} ${turns} ${camera}`;
 }
-/** Hangs the samples on the start screen, each on its film. */
-async function hang() {
-  for (const button of document.querySelectorAll('.sample')) {
-    const { sample: name, look } = button.dataset, picture = button.querySelector('canvas');
-    const [photo] = await ask('open', await (await fetch(`samples/${name}-small.webp`)).blob(), 0, [640]);
-    const [camera, roll] = look.split(' ').map(Number), loaded = cameras[camera].find((one) => one.film === roll);
-    const table = await stocked(loaded), { mono, effects } = loaded, cell = await cellOf(photo, effects.grainSize);
-    small.setPhoto(photo);
-    small.setTable(table);
-    small.draw(effects, mono, cell);
-    const { width: w, height: h } = small.canvas, k = Math.min(w / 4, h / 3);
-    picture.getContext('2d').drawImage(small.canvas, (w - k * 4) / 2, (h - k * 3) / 2, k * 4, k * 3, 0, 0, 480, 360);
-    button.dataset.hung = '';
-  }
-}
-
 /** Develops photos in full and downloads them. */
 async function save([most, ...jobs]) {
   try {
@@ -202,7 +186,8 @@ globalThis.__bw_hooks = {
 
 // Input that the web framework has no events for
 
-$('file').onchange = () => { add([...$('file').files]); $('file').value = ''; };
+const take = () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) add(files); };
+$('file').onchange = take;
 let over = 0;
 const holdsFiles = (e) => e.dataTransfer?.types.includes('Files');
 addEventListener('dragenter', (e) => { if (holdsFiles(e)) { over++; document.body.classList.add('over'); } });
@@ -222,15 +207,21 @@ addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('
 addEventListener('contextmenu', (e) => { if (e.target.id === 'compare') e.preventDefault(); });
 $('save').addEventListener('close', () => tell('closed'));
 
+/** The interface. It can take clicks before the film core is there. */
+const up = steady('app.wasm').then((bytes) => WebAssembly.compile(bytes)).then((app) => mountWasm(app, document.body, { resume: true }))
+  .then(() => { document.body.dataset.mounted = ''; });
 /** Resolves when both the interface and the film core are up. */
 const started = (async () => {
-  const [about] = await Promise.all([ask('about'), mountWasm('app.wasm', document.body, { resume: true })]);
+  const [about] = await Promise.all([ask('about'), up]);
   ({ cameras } = about);
   film = new Film($('view'), about.tile);
   small = new Film(canvas(1, 1), about.tile);
 })();
+// What people did while the page was still loading. The script in index.html kept it.
+take();
+up.then(() => { if (boot.sample) document.querySelector(`[data-sample=${boot.sample}]`).click(); }, () => {});
 try {
   await started;
   document.body.dataset.ready = '';
-  hang().catch(() => { $('wall').hidden = true; });
-} catch (error) { tell('trouble', error.message); }
+  boot.done();
+} catch (error) { boot.fail(error.message); }

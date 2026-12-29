@@ -1,10 +1,10 @@
-// Runs web/dist in Chromium with made-up photos. Build first with web/build.sh.
+// Runs web/dist with made-up photos, in Chromium or, with BROWSER=webkit, in Safari's engine. Build first with web/build.sh.
 import assert from 'node:assert/strict';
 import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import * as browsers from 'playwright';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const shots = process.env.SHOTS;
@@ -19,7 +19,7 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const url = `http://localhost:${server.address().port}/`;
 
-const browser = await chromium.launch();
+const browser = await browsers[process.env.BROWSER ?? 'chromium'].launch();
 const problems = [];
 async function visit(options) {
   const page = await browser.newPage(options);
@@ -232,7 +232,7 @@ try {
 
   const phone = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // A sample opens with one tap, in its own camera.
-  await phone.waitForFunction(() => document.querySelectorAll('.sample[data-hung]').length === 6);
+  await phone.waitForFunction(() => [...document.querySelectorAll('.sample img')].filter((i) => i.naturalWidth).length === 6);
   await phone.tap('[data-sample=rome]');
   await phone.waitForSelector('body[data-view=edit]');
   await settled(phone);
@@ -251,6 +251,24 @@ try {
   assert.equal(await phone.inputValue('#day'), '2013-08-25');
   await settled(phone);
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390);
+
+  // On a weak connection the page answers before it has loaded, and gets over a file that fails.
+  const slow = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  slow.setDefaultTimeout(15000);
+  let release, failures = 0;
+  const held = new Promise((done) => { release = done; });
+  await slow.context().route('**/*.wasm', async (route) => {
+    await held;
+    if (route.request().url().endsWith('app.wasm') && failures++ === 0) await route.abort(); else await route.continue();
+  });
+  await slow.goto(url);
+  await slow.tap('[data-sample=seine]');
+  await slow.waitForSelector('#boot:not([hidden])');
+  release();
+  await slow.waitForSelector('body[data-view=edit]');
+  await settled(slow);
+  assert.ok(await slow.isHidden('#boot'));
+  assert.equal(failures, 2);
 
   assert.deepEqual(problems, []);
   console.log('ok');

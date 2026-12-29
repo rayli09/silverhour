@@ -1,10 +1,14 @@
-/// Writes the first screen into the page at build time.
+/// Writes the start screen at build time: its HTML, and the sample photos on their films.
 Package {
     name: "silverhour_page"
     version: "0.1.0"
     src: "src"
     entry: "silverhour_page.main"
-    caps: [.Stdio]
+    caps: [.Stdio, .Fs, .Env]
     test_caps: []
-    deps: [Dep { name: "silverhour_app", source: .Path { path: ".." }, caps: [] }]
+    deps: [
+        Dep { name: "silverhour", source: .Path { path: "../../core" } }
+        Dep { name: "silverhour_app", source: .Path { path: ".." }, caps: [] }
+        Dep { name: "image", source: .Blood }
+    ]
 }

@@ -28,12 +28,23 @@ jobs:
         working-directory: web/test
         run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium && npm test
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
         with: { name: site, path: web/dist }
+
+  # The same test in Safari's engine, on a Mac.
+  safari:
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: web/dist }
+      - working-directory: web/test
+        run: npm install --no-audit --no-fund && npx playwright install webkit && BROWSER=webkit npm test
 
   # Puts the tested build on the `site` branch. Cloudflare deploys that branch.
   publish:
-    needs: check
+    needs: [check, safari]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions: { contents: write }

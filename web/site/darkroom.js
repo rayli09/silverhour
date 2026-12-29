@@ -1,7 +1,9 @@
 // Runs the Blood core off the main thread, so the page never waits for it.
 import { loadCore } from './core.js';
+import { steady } from './steady.js';
 
-const core = fetch('silverhour.wasm').then((r) => r.arrayBuffer()).then(loadCore);
+const core = steady('silverhour.wasm').then(loadCore);
+core.catch(() => {});
 
 /** The photo turned a quarter `turns` times and made to fit `most` pixels on its longer side. */
 async function open(file, turns, most) {

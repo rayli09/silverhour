@@ -28,6 +28,8 @@ To change a film, edit its line in `FILMS` in `films/fit.py` and run it. To add 
 
 The interface sends the script orders, such as `draw` or `save`, and the script reports back, such as `opened` or `saved`. `orders` in `app.js` and `heard` in `app/src/update.blood` list them.
 
+The page is made to open on a weak signal. `web/build.sh` writes the first screen into the HTML and develops the sample photos ahead of time with the same core, so both show before any script has run. Files that stall are fetched again (`steady.js`), and what people press while the page loads is kept until it is ready. Each build's files sit in a folder of their own, which browsers can keep for good.
+
 blood-web is young and its makers warn that it will change, so it is pinned to one commit in `app/package.blood`. `web/site/blood-dom.js` is its browser half, copied from `js/blood-dom.min.js` at that commit. Update both together.
 
 ## Deploying
