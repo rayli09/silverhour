@@ -119,9 +119,42 @@ try {
   await page.setInputFiles('#file', [await scene(page, 'dusk.png', 1800, 1200), await scene(page, 'tall.png', 600, 900)]);
   await page.waitForSelector('.shot:nth-child(2)');
   await settled(page);
-  assert.equal(await page.getAttribute('[data-camera=instamatic]', 'aria-pressed'), 'true');
-  const first = await look(page);
   if (shots) await page.screenshot({ path: join(shots, 'desktop.png') });
+
+  // Both open in the best known look. Every classic shows itself on the photo, and no two alike.
+  const classic = (i) => page.getAttribute(`[data-classic="${i}"]`, 'aria-pressed');
+  assert.equal(await classic(0), 'true');
+  assert.equal(await page.innerText('#recipe strong'), 'Kodachrome');
+  const tiles = await page.evaluate(() => [...document.querySelectorAll('.classic canvas')].map((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.reduce((sum, v, i) => (sum * 31 + v * (i % 7 + 1)) % 1e9, 0)));
+  assert.equal(new Set(tiles).size, 10);
+  const slide = await look(page);
+  await page.click('[data-classic="3"]');
+  await settled(page);
+  const gritty = await look(page);
+  assert.ok(Math.max(...gritty) - Math.min(...gritty) <= 2, `Gritty Tri-X has colour: ${gritty}`);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await classic(4), 'true');
+  // The flash is in this one, and goes off again.
+  await page.click('[data-classic="7"]');
+  await settled(page);
+  const flashed = await look(page);
+  await page.click('[data-effect=flash]');
+  await settled(page);
+  assert.ok(Math.abs((await look(page))[0] - flashed[0]) > 3);
+  for (let i = 0; i < 4; i++) await page.click('#undo');
+  await settled(page);
+  assert.deepEqual(await look(page), slide);
+
+  // A camera chosen after a classic starts clean.
+  await page.click('.shot:nth-child(2) button');
+  await page.click('[data-rack=camera]');
+  await page.click('[data-camera=instamatic]');
+  await page.click('.shot:nth-child(1) button');
+  await page.click('[data-camera=instamatic]');
+  await settled(page);
+  assert.equal(await page.innerText('#recipe'), 'Kodak Instamatic + Gold 200');
+  const first = await look(page);
+  if (shots) await page.screenshot({ path: join(shots, 'cameras.png') });
 
   // Cameras, the original, tweaks and undo.
   await page.click('[data-camera=gr]');
@@ -163,7 +196,7 @@ try {
   await page.click('[data-camera=gr]');
   assert.equal(await page.getAttribute('[data-frame="0"]', 'aria-pressed'), 'true');
   await settled(page);
-  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.camera img')].filter((i) => i.naturalWidth).length), 7);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.camera img')].filter((i) => i.naturalWidth).length), 9);
 
   // A camera takes several films. Another one changes the photo, and Tri-X is still in the camera after undoing.
   assert.equal(await page.locator('.film').count(), 4);
@@ -317,13 +350,19 @@ try {
   assert.equal(await page.locator('.shot').count(), 0);
 
   const phone = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  // A sample opens with one tap, in its own camera.
+  // A sample opens with one tap, in its own look.
   await phone.waitForFunction(() => [...document.querySelectorAll('.recipe:first-child img')].filter((i) => i.naturalWidth).length === 4);
+  if (shots) await phone.screenshot({ path: join(shots, 'phone-start.png'), fullPage: true });
   await phone.tap('[data-sample=rome]');
   await phone.waitForSelector('body[data-view=edit]');
   await settled(phone);
   if (shots) await phone.screenshot({ path: join(shots, 'phone.png') });
-  assert.equal(await phone.getAttribute('[data-camera=gr]', 'aria-pressed'), 'true');
+  assert.equal(await phone.getAttribute('[data-classic="3"]', 'aria-pressed'), 'true');
+  await phone.waitForFunction(() => document.querySelector('[data-classic="3"]').getBoundingClientRect().right <= innerWidth);
+  await phone.tap('[data-classic="4"]');
+  await settled(phone);
+  await phone.tap('#tabs [data-tab=camera]');
+  await phone.tap('[data-camera=gr]');
   await phone.tap('#tabs [data-tab=film]');
   await phone.tap('[data-film=hp5-plus]');
   await settled(phone);
@@ -345,15 +384,19 @@ try {
   await phone.tap('#cropped');
   await settled(phone);
 
-  // A recipe card opens my own photo in its camera and film, and the next photo chosen the usual way isn't bound to it.
+  // A recipe card opens my own photo in its look, and the next photo chosen the usual way isn't bound to it.
   const mine = await visit({ viewport: { width: 1440, height: 900 } });
   const [chooser] = await Promise.all([mine.waitForEvent('filechooser'), mine.click('.recipe:first-child .use')]);
   await chooser.setFiles(await scene(mine, 'mine.png', 900, 600));
   await mine.waitForSelector('body[data-view=edit]');
   await settled(mine);
-  assert.equal(await mine.innerText('#recipe'), 'Contax T2 + Vision3 500T');
+  assert.equal(await mine.innerText('#recipe strong'), 'Kodachrome');
+  await mine.click('[data-rack=camera]');
+  await mine.click('[data-camera=contax]');
+  await mine.waitForFunction(() => document.getElementById('recipe').textContent === 'Contax T2 + Portra 400');
   await mine.locator('#s-exposure').fill('1');
-  await mine.waitForFunction(() => document.getElementById('recipe').textContent === 'Contax T2 + Vision3 500TBrightness +50');
+  await mine.waitForFunction(() => document.getElementById('recipe').textContent === 'Contax T2 + Portra 400Brightness +50');
+  await mine.dblclick('[data-key=exposure] label');
   await mine.click('[data-camera=gr]');
   const [again] = await Promise.all([mine.waitForEvent('filechooser'), mine.click('#add')]);
   await again.setFiles(await scene(mine, 'next.png', 600, 900));
@@ -380,7 +423,7 @@ try {
   assert.equal(await mine.innerText('#recipe strong'), 'Ricoh GR + Tri-X 400');
   await mine.reload();
   await mine.waitForSelector('body[data-ready]');
-  await mine.click('[data-sample=seine]');
+  await mine.click('[data-sample=karystos]');
   await mine.waitForSelector('body[data-view=edit]');
   await settled(mine);
   await mine.click('#recipe');
@@ -425,7 +468,7 @@ try {
   if (shots) await iphone.screenshot({ path: join(shots, 'phone-save.png') });
   await iphone.tap('#go');
   await iphone.waitForSelector('#save', { state: 'hidden' });
-  const file = ['bernina-ektachrome.jpg', 'image/jpeg', true];
+  const file = ['bernina-kodachrome-64.jpg', 'image/jpeg', true];
   assert.deepEqual(await iphone.evaluate(() => shared), [[file], [file]]);
 
   // On a weak connection the page answers before it has loaded, and gets over a file that fails.
@@ -438,7 +481,7 @@ try {
     if (route.request().url().endsWith('app.wasm') && failures++ === 0) await route.abort(); else await route.continue();
   });
   await slow.goto(url);
-  await slow.tap('[data-sample=seine]');
+  await slow.tap('[data-sample=karystos]');
   await slow.waitForSelector('#boot:not([hidden])');
   release();
   await slow.waitForSelector('body[data-view=edit]');

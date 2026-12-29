@@ -34,7 +34,7 @@ test "a photo of the wrong size is refused" {
 }
 
 test "grain is repeatable, even, and leaves black, white and alpha alone" {
-    let recipe = plain(Effects { grain: 1.0, grain_size: 0.5, halation: 0.0, mist: 0.0, vignette: 0.0 })?
+    let recipe = plain(Effects { grain: 1.0, grain_size: 0.5, halation: 0.0, mist: 0.0, vignette: 0.0, flash: 0.0, softness: 0.0 })?
     let a = flat(96, 96, 128)
     let b = flat(96, 96, 128)
     develop(mut a, 96, 96, recipe)?
@@ -59,7 +59,7 @@ test "grain is repeatable, even, and leaves black, white and alpha alone" {
 }
 
 test "halation is red, sits around a light and fades with distance" {
-    let recipe = plain(Effects { grain: 0.0, grain_size: 0.0, halation: 1.0, mist: 0.0, vignette: 0.0 })?
+    let recipe = plain(Effects { grain: 0.0, grain_size: 0.0, halation: 1.0, mist: 0.0, vignette: 0.0, flash: 0.0, softness: 0.0 })?
     let px = flat(121, 121, 20)
     for y in 56..65u64 { for x in 56..65u64 { for c in 0..3u64 { px[(y * 121 + x) * 4 + c] = 255 } } }
     develop(mut px, 121, 121, recipe)?
@@ -71,7 +71,7 @@ test "halation is red, sits around a light and fades with distance" {
 }
 
 test "a vignette darkens the corners, not the middle" {
-    let recipe = plain(Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 1.0 })?
+    let recipe = plain(Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 1.0, flash: 0.0, softness: 0.0 })?
     let px = flat(41, 41, 180)
     develop(mut px, 41, 41, recipe)?
     let mid: u64 = (20 * 41 + 20) * 4
@@ -186,4 +186,31 @@ test "text on a frame has a stroke for every letter of every film" {
             assert c == ' ' || !strokes(c).is_empty()
         }
     }
+}
+
+test "a flash lights the middle, most of all what is in the shade, and leaves the corners dark" {
+    let recipe = plain(Effects { flash: 0.8, ..NO_EFFECTS })?
+    let shade = flat(90, 60, 70)
+    let sun = flat(90, 60, 180)
+    develop(mut shade, 90, 60, recipe)?
+    develop(mut sun, 90, 60, recipe)?
+    let middle: u64 = (30 * 90 + 45) * 4
+    assert shade[middle] > 110 && shade[0] < 60
+    assert shade[middle].to_i32() - 70 > sun[middle].to_i32() - 180
+}
+
+test "a soft lens takes detail out, the corners first, and keeps the light" {
+    let recipe = plain(Effects { softness: 0.7, ..NO_EFFECTS })?
+    // Stripes as fine as a photo of this size can have.
+    let w: u64 = 1500
+    let h: u64 = 1000
+    let px: Vec<u8> = []
+    for _ in 0..h { for x in 0..w { let v: u8 = if x % 4 < 2 { 60 } else { 190 }; px.push(v); px.push(v); px.push(v); px.push(255) } }
+    develop(mut px, w, h, recipe)?
+    let middle = px[(500 * w + 750) * 4].to_i32() - px[(500 * w + 748) * 4].to_i32()
+    let edge = px[(4 * w + 10) * 4].to_i32() - px[(4 * w + 8) * 4].to_i32()
+    assert middle < 110 && middle > edge + 20
+    let even = flat(300, 200, 140)
+    develop(mut even, 300, 200, recipe)?
+    for v in even { assert v == 255 || (v >= 139 && v <= 141) }
 }

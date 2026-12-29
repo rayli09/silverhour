@@ -2,7 +2,7 @@
 
 ## How a photo is developed
 
-1. **Light.** The photo becomes linear light. Halation, mist, the vignette and the printed date are light too, so the film reacts to them. So are light leaks, and the second photo of a double exposure.
+1. **Light.** The photo becomes linear light. A soft lens blurs it a little, most at the edges, and a flash lights the middle. Halation, mist, the vignette and the printed date are light too, so the film reacts to them. So are light leaks, and the second photo of a double exposure.
 2. **Film.** The photo is first taken back to roughly the light the camera saw, because phones and cameras add contrast to what they save. Three layers each take in their part of it, hold each other back, and turn darker along their own curves. A negative is then printed on paper, which has curves of its own. Slides and instant film skip that step. The last sum is the dyes: how much light they let through at sixteen wavelengths, and what colour that is.
 3. **Print.** Contrast, highlights, shadows, saturation and fade work on the result.
 4. **Grain.** Soft clumps, partly shared between the layers. How strong they are at each colour comes from the density of the film and the contrast of its paper, at the strength real scans show. They scale with the photo, so a preview and a full-size export match.
@@ -12,6 +12,7 @@ Steps 2 and 3, and the strength of the grain, are worked out once for a 33×33×
 
 ## Effects and frames
 
+- **Flash** lights what is in the middle and near, and lets the surroundings go dark. A photo doesn't say how far away things are, so the fall-off follows the distance from the middle.
 - **Light leaks** (`leak.blood`) are a soft map of extra light, added before the film sees it. Light mostly gets in through the back of the film, where red comes through first, so a leak is red at its edge and turns orange, yellow and white where it is strong. Each film does that in its own way. Instant film has a black back, so its leaks are paler. The five kinds are the camera's door, a corner, a slit, the holes along the film's edge, and the start of the roll.
 - **Double exposure** (`double.blood`) adds the light of two photos, each exposed for less time. The second photo shows most where the first is dark, as it does in a camera.
 - **Dust** (`dust.blood`) is white on films that are printed, because dust on a negative holds light back, and dark on slides. Scratches run along the film, the way it is wound.
@@ -35,6 +36,12 @@ Scans show other places than our photos, so we compare differences: scans agains
 - FP-100C has too few scans, so it isn't corrected. Instax has nine photographers, so its match is rough.
 - 500T is matched to CineStill 800T, the same film without its black backing. That is where the red glow comes from. The grain is the smoother end of what scans show, because scanners add their own.
 - The lenses are still set by eye.
+- Max 800 isn't matched to scans. It starts from the data sheet of Portra 800, with more contrast and warmth by eye.
+- "CCD sensor" is no film. It is a small model of a digital camera from 2003, set by eye: skies and shadows that clip early, strong color, a slightly cool cast and noise in the dark.
+
+### The classics
+
+A film alone, even an accurate one, looks modest. What people remember is also the lab's print, the faded album and the cheap lens. The nine classics (`samples` in `app/src/model.blood`) add those to a camera and film with the same sliders anyone can move. They are set by eye, on purpose stronger than the scans, and are ordinary recipes.
 
 To change a film, edit its line in `FILMS` in `films/fit.py` and run it. If its look changed much, run `films/match.py` first. To add one, also add it to `films()` and `stock_of()` in `core/src/cameras.blood`, and draw its roll with `art/rolls.py`. Cameras are in the same file.
 
@@ -42,13 +49,15 @@ To change a film, edit its line in `FILMS` in `films/fit.py` and run it. If its 
 
 A recipe is one line of text, such as `camera=leica&film=kodachrome-64&exposure=20&name=Greek summer`. It says the camera, the film and only what was changed by hand. The browser keeps saved recipes in this form, and a shared link carries it after the `#`, which browsers never send to a server.
 
+`date=1` prints the date the photo was taken, not a fixed one.
+
 Links are out there for good. Never change a key, an id or what a number means. New settings get a new key and are off unless a recipe names them; old versions skip keys they don't know. `app/src/recipe.blood` has both directions, and a test holds an old link.
 
 ## Layout
 
 - `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.
 - `films/` fits the films to their measurements and to real scans.
-- `art/` draws the icon and the grain on the page, and models three of the cameras and all the film rolls in 3D.
+- `art/` draws the icon and the grain on the page, and models five of the cameras and all the film rolls in 3D.
 - `app/` is the interface: the state, what each click and key does, and the page drawn from it. It uses [blood-web](https://github.com/anomalyco/blood-web), the web framework from Blood's makers. `app/page` writes the first screen into the page at build time, so it shows before the app has loaded.
 - `web/src/` is what the browser calls, compiled to WebAssembly. It also writes the JPEG.
 - `web/site/` is the page's script, for what the framework can't do yet: `app.js` opens photo files and downloads the results, `darkroom.js` runs the film core in a worker, and `film.js` draws the preview with WebGL 2. A test compares that drawing with the core.

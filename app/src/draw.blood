@@ -62,7 +62,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         v.div { v =>
             v.id("tabs")
             v.role("tablist")
-            for (i, label) in [(0u32, "Camera"), (1u32, "Film"), (2u32, "Adjust"), (3u32, "Effects"), (4u32, "Frame")] {
+            for (i, label) in [(5u32, "Classics"), (0u32, "Camera"), (1u32, "Film"), (2u32, "Adjust"), (3u32, "Effects"), (4u32, "Frame")] {
                 v.button { v =>
                     v.role("tab")
                     v.data("tab", tab_name(i))
@@ -118,13 +118,27 @@ fn draw_header(s: State, mut v: web.View<Msg>) {
     }
 }
 
-/// The cameras, then the films that go in the one that is picked up.
+/// The classics, or the cameras and the films that go in the one that is picked up.
 fn draw_shelf(s: State, mut v: web.View<Msg>) {
     let e = s.edit()
     let all = silverhour.cameras()
     let rolls = silverhour.films()
     v.div { v =>
         v.id("shelf")
+        v.div { v =>
+            v.id("racks")
+            v.role("tablist")
+            for (i, label) in [(5u32, "Classics"), (0u32, "Cameras")] {
+                v.button { v =>
+                    v.role("tab")
+                    v.data("rack", tab_name(i))
+                    v.aria("selected", flag((s.tab == 5) == (i == 5)))
+                    v.on_click(.Tab(i))
+                    v.text(label)
+                }
+            }
+        }
+        draw_classics(e, mut v)
         v.nav { v =>
             v.id("cameras")
             v.aria_label("Cameras")
@@ -172,6 +186,45 @@ fn draw_shelf(s: State, mut v: web.View<Msg>) {
             }
         }
     }
+}
+
+/// The looks everyone knows, each on the photo that is open.
+fn draw_classics(e: Edit, mut v: web.View<Msg>) {
+    let now = classic_of(e)
+    v.nav { v =>
+        v.id("classics")
+        v.aria_label("Classics")
+        v.button { v =>
+            v.class("classic")
+            v.data("classic", "none")
+            v.aria("pressed", flag(e.camera == 0))
+            v.on_click(.Pick(0))
+            sample_of(mut v, "classic-bare")
+            v.strong { v => v.text("Original") }
+            v.span { v => v.text("As it came") }
+        }
+        let i: u32 = 0
+        for one in starters() {
+            v.button { v =>
+                v.class(if one.edit.frame == 3 { "classic card" } else { "classic" })
+                v.data("classic", "$i")
+                v.data("look", classic_line(one.edit))
+                v.aria("pressed", flag(now == .Some(i)))
+                v.on_click(.Classic(i))
+                sample_of(mut v, "classic-$i")
+                v.strong { v => v.text(one.name) }
+                v.span { v => v.text(silverhour.films()[one.edit.film.to_u64()].name) }
+            }
+            i += 1
+        }
+    }
+}
+
+/// What the script needs to draw a classic: the camera, the film, then the tweaks.
+fn classic_line(e: Edit) -> str {
+    let line = "${e.camera} ${e.film}"
+    for t in e.tweaks { line = "$line $t" }
+    line
 }
 
 /// A small copy of the photo, which the page's script draws.
@@ -231,6 +284,7 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
             v.on_click(.Book)
             v.hidden(plain || s.near || s.cropping is .Some(_))
             let (name, changes) = recipe_of(s.edit())
+            if classic_of(s.edit()) is .Some(i) { changes = name; name = samples()[i.to_u64()].recipe.clone() }
             v.strong { v => v.text(name) }
             if !changes.is_empty() { v.span { v => v.text(changes) } }
             icon(mut v, "m6 8 4 4 4-4")
@@ -359,7 +413,7 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
                 v.text(if s.given is .Some(_) { "Use on my photo" } else { "Choose photos" })
             }
         }
-        v.h3 { v => v.text("Or start from a recipe") }
+        v.h3 { v => v.text("The classics") }
         v.div { v =>
             v.id("wall")
             let i: u32 = 0
@@ -373,8 +427,9 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
 
 /// A recipe card: the photo without and with it, the camera, the film, and a way to use it.
 fn draw_recipe(one: Sample, i: u32, opening: bool, mut v: web.View<Msg>) {
-    let camera = silverhour.cameras()[one.camera.to_u64()]
-    let film = silverhour.films()[one.film.to_u64()]
+    let edit = starters()[i.to_u64()].edit
+    let camera = silverhour.cameras()[edit.camera.to_u64()]
+    let film = silverhour.films()[edit.film.to_u64()]
     v.article { v =>
         v.class("recipe")
         v.button { v =>
@@ -402,7 +457,7 @@ fn draw_recipe(one: Sample, i: u32, opening: bool, mut v: web.View<Msg>) {
         }
         v.button { v =>
             v.class("use")
-            v.data("look", "${one.camera} ${one.film}")
+            v.data("look", "$i")
             v.aria_label("Use ${one.recipe} on my photo")
             v.on_click(.Use(i))
             v.text("Use on my photo")
@@ -449,7 +504,7 @@ fn draw_tray(s: State, mut v: web.View<Msg>) {
 /// Where a value sits on its track. The thumb stays inside the track, so the fill allows for that.
 fn edge(at: f64) -> str { "calc(var(--thumb) / 2 + (100% - var(--thumb)) * $at)" }
 
-fn draw_slider(s: State, edit: Edit, home: [i16; 17], one: Slider, mut v: web.View<Msg>) {
+fn draw_slider(s: State, edit: Edit, home: [i16; 19], one: Slider, mut v: web.View<Msg>) {
     let value = edit.tweaks[one.tweak].to_i32()
     let at = one.tweak.to_u32()
     let changed = value != home[one.tweak].to_i32()

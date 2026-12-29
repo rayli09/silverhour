@@ -19,17 +19,20 @@ fn jpeg(move picture: silverhour.Picture) -> Vec<u8> fails { image.Error } {
     image.jpeg_encode(image.Image { w: picture.width.to_u32(), h: picture.height.to_u32(), pixels: picture.pixels }, JPEG_QUALITY)?
 }
 
-fn develop(photo: image.Image, one: silverhour_app.Sample) -> Vec<u8> fails { silverhour.DevelopError, image.Error } {
+fn develop(photo: image.Image, e: silverhour_app.Edit, taken: u32) -> Vec<u8> fails { silverhour.DevelopError, image.Error } {
     let picture = middle(photo)
-    let stock = silverhour.stock_of(one.film)
+    let stock = silverhour.stock_of(e.film)
     let mono = match stock { .Some(s) => s.mono, .None => false }
     let count = silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4
     let table: Vec<f32> = Vec.with_capacity<f32>(count)
     for _ in 0..count { table.push(0.0) }
-    silverhour.bake(stock, silverhour.NO_TWEAKS, mut table)?
-    let all = silverhour.cameras()
-    let effects = silverhour.effects_of(all[one.camera.to_u64()], one.film)
-    silverhour.develop(mut picture.pixels, picture.width, picture.height, silverhour.Recipe { table, effects, mono, date: .None, flaws: silverhour.NO_FLAWS })?
+    let t: [f32; 19] = [0.0; 19]
+    for i in 0..silverhour_app.TWEAKS { t[i] = e.tweaks[i].to_f32() / 100.0 }
+    let tweaks = silverhour.Tweaks { strength: t[0], exposure: t[1], warmth: t[2], tint: t[3], contrast: t[4], highlights: t[5], shadows: t[6], saturation: t[7], fade: t[8] }
+    silverhour.bake(stock, tweaks, mut table)?
+    let effects = silverhour.Effects { grain: t[9], grain_size: t[10], halation: t[11], mist: t[12], vignette: t[13], flash: t[17], softness: t[18] }
+    let date: Option<silverhour.Date> = if e.day > 0 { .Some(silverhour.Date { year: taken / 10000, month: taken / 100 % 100, day: taken % 100 }) } else { .None }
+    silverhour.develop(mut picture.pixels, picture.width, picture.height, silverhour.Recipe { table, effects, mono, date, flaws: silverhour.NO_FLAWS })?
     jpeg(move picture)?
 }
 
@@ -37,10 +40,13 @@ fn develop(photo: image.Image, one: silverhour_app.Sample) -> Vec<u8> fails { si
 pub fn main() fails { std.sys.IoError, silverhour.DevelopError, image.Error } {
     provide { std.sys.Host } {
         let folders = std.os.args()
+        let looks = silverhour_app.starters()
+        let i: u64 = 0
         for one in silverhour_app.samples() {
             let photo = image.decode(std.sys.Fs.read("${folders[0]}/${one.id}.webp")?, image.Caps.default())?
             std.sys.Fs.write("${folders[1]}/${one.id}-plain.jpg", jpeg(move middle(photo))?)?
-            std.sys.Fs.write("${folders[1]}/${one.id}-film.jpg", develop(photo, one)?)?
+            std.sys.Fs.write("${folders[1]}/${one.id}-film.jpg", develop(photo, looks[i].edit, one.taken)?)?
+            i += 1
         }
         std.sys.Stdio.write_out(silverhour_app.first_page())?
     }

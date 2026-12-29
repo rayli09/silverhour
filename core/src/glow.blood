@@ -4,6 +4,12 @@ namespace silverhour
 /// The shorter side of a glow map is about this long. Both glows are soft, so more would not show.
 const GLOW_SIDE: u64 = 320
 
+/// A soft lens blurs over one part in this many of the shorter side.
+const SOFT_LINES: f32 = 700.0
+
+/// How many photo pixels one texel of the soft picture covers. It is finer than the glow's.
+pub fn soft_scale(width: u64, height: u64) -> u64 { std.num.max<u64>(std.num.min<u64>(width, height) / 700, 1) }
+
 /// A small picture of the spread light: red, green and blue of the mist, then the halation.
 pub struct Glow { pub texels: Vec<f32>, pub width: u64, pub height: u64, pub scale: u64 }
 
@@ -46,6 +52,56 @@ pub fn Glow.of(pixels: [u8], width: u64, height: u64) -> Glow fails { DevelopErr
     spread(mut wide, w, h, std.num.max<u64>(side / 45, 1))
     for i in 0..w * h { mist[i * 4 + 3] = tight[i * 4 + 3] * 1.0 + wide[i * 4 + 3] * 0.1 }
     Glow { texels: mist, width: w, height: h, scale }
+}
+
+/// The photo through a lens that draws no fine detail, as wide on every size of the same photo.
+pub fn Glow.soft(pixels: [u8], width: u64, height: u64) -> Glow fails { DevelopError } {
+    let expected = width * height * 4
+    if pixels.len() != expected || expected == 0 { fail DevelopError.WrongSize { expected, found: pixels.len() } }
+    let light = light_table()
+    let scale = soft_scale(width, height)
+    let w = (width + scale - 1) / scale
+    let h = (height + scale - 1) / scale
+    let texels: Vec<f32> = Vec.with_capacity<f32>(w * h * 4)
+    for gy in 0..h {
+        for gx in 0..w {
+            let sum: [f32; 3] = [0.0, 0.0, 0.0]
+            let count: f32 = 0.0
+            for y in gy * scale..std.num.min<u64>((gy + 1) * scale, height) {
+                for x in gx * scale..std.num.min<u64>((gx + 1) * scale, width) {
+                    let p = (y * width + x) * 4
+                    for i in 0..3u64 { sum[i] += light[pixels[p + i].to_u64()] }
+                    count += 1.0
+                }
+            }
+            for i in 0..3u64 { texels.push(sum[i] / count) }
+            texels.push(0.0)
+        }
+    }
+    // The blur's spread in texels, squared. Making the texels and mixing them again already blurs by a quarter.
+    let sigma = std.num.min<u64>(width, height).to_f32() / scale.to_f32() / SOFT_LINES
+    let rest = std.num.max<f32>(sigma * sigma - (if scale > 1 { 0.25 } else { 0.0 }), 0.0)
+    let rounds = std.num.max<u64>((rest * 2.0).to_u64() + 1, 1)
+    let side = rest / rounds.to_f32() * 0.5
+    let other = texels.clone()
+    for _ in 0..rounds {
+        nudge(texels.view_of(), mut other, h, w * 4, w, 4, side)
+        nudge(other.view_of(), mut texels, w, 4, h, w * 4, side)
+    }
+    Glow { texels, width: w, height: h, scale }
+}
+
+/// Gives each texel `side` of both its neighbours along one axis.
+fn nudge(src: [f32], mut out: [f32], lines: u64, line_step: u64, len: u64, step: u64, side: f32) {
+    let own = 1.0 - 2.0 * side
+    for l in 0..lines {
+        for i in 0..len {
+            let at = l * line_step + i * step
+            let before = if i > 0 { at - step } else { at }
+            let after = if i + 1 < len { at + step } else { at }
+            for c in 0..3u64 { out[at + c] = src[at + c] * own + (src[before + c] + src[after + c]) * side }
+        }
+    }
 }
 
 /// Three box blurs each way, which is close to a round, soft spot.

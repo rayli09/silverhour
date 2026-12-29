@@ -9,8 +9,9 @@ const BAD_FILM: i32 = 1
 const BAD_SIZE: i32 = 2
 
 /// Strength, exposure, warmth, tint, contrast, highlights, shadows, saturation, fade; then grain, grain size, halation, mist,
-/// vignette; then how strong a light leak is, how much dust there is, and how much a second photo shows.
-const TWEAKS: u64 = 17
+/// vignette; then how strong a light leak is, how much dust there is, and how much a second photo shows;
+/// then the flash and the softness of the lens.
+const TWEAKS: u64 = 19
 
 fn colour_of(t: [f32]) -> silverhour.Tweaks {
     silverhour.Tweaks {
@@ -19,7 +20,7 @@ fn colour_of(t: [f32]) -> silverhour.Tweaks {
 }
 
 fn effects_of(t: [f32]) -> silverhour.Effects {
-    silverhour.Effects { grain: t[9], grain_size: t[10], halation: t[11], mist: t[12], vignette: t[13] }
+    silverhour.Effects { grain: t[9], grain_size: t[10], halation: t[11], mist: t[12], vignette: t[13], flash: t[17], softness: t[18] }
 }
 
 fn flaws_of(film: u32, t: [f32], leak: u32, seed: u32) -> silverhour.Flaws {
@@ -39,7 +40,7 @@ fn give(bytes: [u8], mut out: [u8]) -> u32 {
 }
 
 /// Lists every film in every camera that takes it, a line each: the camera's place, the film's place, `mono` or `color`,
-/// `slide` or `print`, and the five effects, split by tabs. A camera's first line is the film it comes with.
+/// `slide` or `print`, and the seven effects, split by tabs. A camera's first line is the film it comes with.
 @export("camera_list")
 pub fn camera_list(mut out: [u8]) -> u32 {
     let text = ""
@@ -47,7 +48,7 @@ pub fn camera_list(mut out: [u8]) -> u32 {
     for camera in silverhour.cameras() {
         for film in camera.films {
             let fx = silverhour.effects_of(camera, film)
-            text = "${text}$place\t$film\t${if is_mono(film) { "mono" } else { "color" }}\t${if silverhour.is_slide(film) { "slide" } else { "print" }}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
+            text = "${text}$place\t$film\t${if is_mono(film) { "mono" } else { "color" }}\t${if silverhour.is_slide(film) { "slide" } else { "print" }}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\t${fx.flash}\t${fx.softness}\n"
         }
         place += 1
     }
@@ -84,6 +85,21 @@ pub fn glow_map(pixels: [u8], width: u32, height: u32, mut out: [f32]) -> i32 {
     }
     if glow.texels.len() != out.len() { return BAD_SIZE }
     for i in 0..out.len() { out[i] = glow.texels[i] }
+    OK
+}
+
+/// How many photo pixels one texel of the soft picture covers.
+@export("soft_scale")
+pub fn soft_scale(width: u32, height: u32) -> u32 { silverhour.soft_scale(width.to_u64(), height.to_u64()).to_u32() }
+
+/// The photo without fine detail, as a map like the glow's.
+@export("soft_map")
+pub fn soft_map(pixels: [u8], width: u32, height: u32, mut out: [f32]) -> i32 {
+    let soft = try { silverhour.Glow.soft(pixels, width.to_u64(), height.to_u64())? } catch {
+        silverhour.DevelopError.WrongSize { .. } => return BAD_SIZE
+    }
+    if soft.texels.len() != out.len() { return BAD_SIZE }
+    for i in 0..out.len() { out[i] = soft.texels[i] }
     OK
 }
 

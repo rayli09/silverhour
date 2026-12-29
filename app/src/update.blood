@@ -25,6 +25,7 @@ pub enum Msg {
     TypeDone(u32)
     TypeEnd
     Frame(u32)
+    Flash
     Leak
     LeakKind(u32)
     Dust
@@ -43,6 +44,7 @@ pub enum Msg {
     CloseBook
     Name
     Keep
+    Classic(u32)
     Cook(u32)
     CookStarter(u32)
     CookAll
@@ -75,7 +77,7 @@ const TIMERS: u32 = 100
 const SCRIPT: str = "view"
 
 pub fn tab_name(tab: u32) -> str {
-    match tab { 1 => "film", 2 => "adjust", 3 => "effects", 4 => "frame", _ => "camera" }
+    match tab { 1 => "film", 2 => "adjust", 3 => "effects", 4 => "frame", 5 => "classics", _ => "camera" }
 }
 
 /// Runs once, when the app starts.
@@ -105,10 +107,16 @@ fn tweak(mut s: State, at: u64, value: i32, run: u32) {
 }
 
 /// Picks up a camera, with the film it comes with.
-fn pick(mut s: State, camera: u32) { if camera != s.edit().camera { change(mut s, s.edit().through(camera, loaded(camera)), 0) } }
+fn pick(mut s: State, camera: u32) { if camera != s.edit().camera || classic_of(s.edit()) is .Some(_) { change(mut s, unmixed(s).through(camera, loaded(camera)), 0) } }
+
+/// The edit to go on from with another camera or film. A classic is one whole, so nothing of it stays behind. Changes made by hand do.
+fn unmixed(s: State) -> Edit {
+    let e = s.edit()
+    if classic_of(e) is .Some(_) { e.cooked(Edit.fresh(e.camera, e.film), 0) } else { e }
+}
 
 /// Puts a film in the camera.
-fn load(mut s: State, film: u32) { let e = s.edit(); change(mut s, e.through(e.camera, film), 0) }
+fn load(mut s: State, film: u32) { let e = unmixed(s); change(mut s, e.through(e.camera, film), 0) }
 
 fn turn(mut s: State) {
     let next = s.edit()
@@ -195,6 +203,7 @@ fn open(mut s: State, mut c: web.Cmds<Msg>, at: u64) {
     s.doubling = false
     reveal(mut c, "#shot-${s.photos[at].id}")
     reveal(mut c, "#cameras [data-camera=${silverhour.cameras()[s.photos[at].edit.camera.to_u64()].id}]")
+    if classic_of(s.photos[at].edit) is .Some(i) { reveal(mut c, "[data-classic='$i']") }
 }
 
 /// Scrolls just enough to show an element.
@@ -237,8 +246,8 @@ fn line_of(photo: Photo, look: Look) -> str {
     match look {
         .Finished => (),
         .Original => { e = Edit { turns: e.turns, crop: e.crop, ..Edit.fresh(0, 0) }; code = 1 }
-        // Dark corners, the date and the extras belong to the finished picture.
-        .Whole => { e.crop = Crop.whole(); e.day = 0; e.tweaks[13] = 0; e.leak = 0; e.dusty = false; e.second = 0; code = 2 }
+        // Dark corners, the flash, the date and the extras belong to the finished picture.
+        .Whole => { e.crop = Crop.whole(); e.day = 0; e.tweaks[13] = 0; e.tweaks[17] = 0; e.leak = 0; e.dusty = false; e.second = 0; code = 2 }
     }
     let crop = e.crop
     let line = "${photo.id} $code ${e.turns} ${crop.tilt} ${crop.x} ${crop.y} ${crop.width} ${crop.height} ${e.camera} ${e.film} ${e.day} ${e.frame} ${e.leak} ${e.seed} ${e.second}"
@@ -335,6 +344,7 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
         }
         .TypeEnd => { s.focus = .Page; s.draft = .None }
         .Frame(frame) => { let next = s.edit(); next.frame = frame; change(mut s, next, 0) }
+        .Flash => flash(mut s),
         .Leak => leak(mut s, if s.edit().leak == 0 { 1u32 } else { 0u32 }),
         .LeakKind(kind) => leak(mut s, kind),
         .Dust => { let next = s.edit(); next.dusty = !next.dusty; change(mut s, next, 0) }
@@ -362,14 +372,15 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
         .Try(i) => {
             let one = samples()[i.to_u64()]
             s.trying = .Some(i)
-            send(mut c, "sample", "${one.id}\n${one.camera} ${one.film}\n${one.taken}\n${one.place}")
+            send(mut c, "sample", "${one.id}\n$i\n${one.taken}\n${one.place}")
         }
         // Asks for photos to open with the recipe of a sample.
-        .Use(i) => { let one = samples()[i.to_u64()]; send(mut c, "choose", "${one.camera} ${one.film}"); return false }
+        .Use(i) => { send(mut c, "choose", "$i"); return false }
         .Book => show_book(mut s, mut c),
         .CloseBook => { send(mut c, "book", "close"); return false }
         .Name => s.naming = ev.value.clone(),
         .Keep => keep(mut s, mut c),
+        .Classic(i) => if !s.is_empty() { change(mut s, s.edit().cooked(starters()[i.to_u64()].edit, s.photos[s.at].taken), 0) },
         .Cook(i) => if i.to_u64() < s.book.len() { let one = s.book[i.to_u64()].clone(); cook(mut s, mut c, one) },
         .CookStarter(i) => cook(mut s, mut c, starters()[i.to_u64()]),
         .CookAll => cook_all(mut s, mut c),
@@ -468,8 +479,8 @@ fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) ->
     let camera = s.edit().camera
     let shots = s.photos.len()
     match name {
-        "arrowdown" => step(mut s, mut c, (camera + 1) % count),
-        "arrowup" => step(mut s, mut c, (camera + count - 1) % count),
+        "arrowdown" => if s.tab == 5 { walk(mut s, mut c, 1) } else { step(mut s, mut c, (camera + 1) % count) },
+        "arrowup" => if s.tab == 5 { walk(mut s, mut c, starters().len().to_u32()) } else { step(mut s, mut c, (camera + count - 1) % count) },
         "arrowright" => { if shots < 2 { return false }; open(mut s, mut c, (s.at + 1) % shots) }
         "arrowleft" => { if shots < 2 { return false }; open(mut s, mut c, (s.at + shots - 1) % shots) }
         _ => return false,
@@ -483,6 +494,17 @@ fn step(mut s: State, mut c: web.Cmds<Msg>, camera: u32) {
     reveal(mut c, "[data-camera=${silverhour.cameras()[camera.to_u64()].id}]")
 }
 
+/// Goes `by` places along the classics, with the photo as it came before the first.
+fn walk(mut s: State, mut c: web.Cmds<Msg>, by: u32) {
+    c.prevent_default()
+    let all = starters()
+    let at = if classic_of(s.edit()) is .Some(i) { i + 1 } else { 0u32 }
+    let next = (at + by) % (all.len().to_u32() + 1)
+    if next == 0 { pick(mut s, 0); reveal(mut c, "[data-classic=none]"); return }
+    change(mut s, s.edit().cooked(all[next.to_u64() - 1].edit, s.photos[s.at].taken), 0)
+    reveal(mut c, "[data-classic='${next - 1}']")
+}
+
 /// Puts the next film in the camera.
 fn next_film(mut s: State) {
     let e = s.edit()
@@ -490,7 +512,7 @@ fn next_film(mut s: State) {
     for i in 0..rack.len() { if rack[i] == e.film { load(mut s, rack[(i + 1) % rack.len()]); return } }
 }
 
-fn own_tweaks(s: State) -> [i16; 17] { tweaks_of(s.edit().camera, s.edit().film) }
+fn own_tweaks(s: State) -> [i16; 19] { tweaks_of(s.edit().camera, s.edit().film) }
 
 fn takes(camera: u32, film: u32) -> bool {
     for f in silverhour.cameras()[camera.to_u64()].films { if f == film { return true } }
@@ -504,22 +526,22 @@ fn number(parts: Vec<str>, i: u64) -> u32 { if i < parts.len() { (std.num.parse_
 fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
     let parts = port.data.split("\n")
     match port.event {
-        // A photo was opened: id, size, day, 1 for the first of its batch, its camera and film or nothing, name.
+        // A photo was opened: id, size, day, 1 for the first of its batch, the place of its classic or nothing, name.
         "opened" => {
             if parts.len() < 7 { return }
             // A recipe from a link is for the first photos opened after it.
             if parts[4] == "1" { s.serving = s.given.clone(); s.given = .None }
-            let given = parts[5].split(" ")
-            let camera = number(given, 0)
-            let edit = if given.len() == 2 && camera.to_u64() < silverhour.cameras().len() && takes(camera, number(given, 1)) {
-                Edit { seed: number(parts, 0), ..Edit.fresh(camera, number(given, 1)) }
-            } else {
-                // Each photo gets its own leaks and dust.
-                let own = Edit { seed: number(parts, 0), ..Edit.fresh(s.edit().camera, s.edit().film) }
-                if s.serving is .Some(one) { own.cooked(one.edit) } else { own }
-            }
+            let taken = number(parts, 3)
+            // Each photo gets its own leaks and dust.
+            let own = Edit { seed: number(parts, 0), ..Edit.fresh(s.edit().camera, s.edit().film) }
+            let classics = starters()
+            // The first photo opens in the best known look, and the next ones in the look of the one on screen.
+            let look: Option<u32> = if !parts[5].is_empty() { .Some(number(parts, 5)) } else if s.serving is .Some(_) { .None } else if s.is_empty() { .Some(0u32) } else { classic_of(s.edit()) }
+            let edit = own
+            if s.serving is .Some(one) { edit = own.cooked(one.edit, taken) }
+            if look is .Some(i) { if i.to_u64() < classics.len() { edit = own.cooked(classics[i.to_u64()].edit, taken) } }
             s.photos.push(Photo {
-                id: number(parts, 0), name: parts[6].clone(), full: Size { width: number(parts, 1), height: number(parts, 2) }, taken: number(parts, 3), edit,
+                id: number(parts, 0), name: parts[6].clone(), full: Size { width: number(parts, 1), height: number(parts, 2) }, taken, edit,
                 past: [], future: [], run: 0
             })
             if parts[4] == "1" { open(mut s, mut c, s.photos.len() - 1) }

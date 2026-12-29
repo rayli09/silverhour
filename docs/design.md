@@ -56,6 +56,10 @@ Light comes up in a quarter of a second when something is picked. Nothing else m
 
 An effect is a tile that is on or off. Its choices appear below it only while it is on, with one slider. Kinds of light leak are shown on the person's own photo, never as names in a list.
 
+## Classics
+
+The nine classics come first: on the start screen, and as the first tab in the editor. Each is one tap and shows the person's own photo in that look, with its name and its film. A classic is a whole, so tapping another one, or a camera, leaves nothing of it behind.
+
 ## Recipes
 
 What Silverhour makes is a recipe: an old camera and the film inside it, then what was changed by hand. Always write one the same way, `Leica M + Kodachrome 64`, with the changes after it. On the start screen each recipe is a card that shows the photo before and after, the camera, the film, and one button to use it.

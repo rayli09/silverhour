@@ -22,12 +22,14 @@ pub struct Camera {
     /// What its lens does: how much light it spreads, and how dark its corners get.
     pub mist: f32
     pub vignette: f32
+    pub flash: f32
+    pub softness: f32
     /// The films it takes, by their place in `films()`. The first is in it when someone picks it up.
     pub films: Vec<u32>
 }
 
 /// Every film. The first is none at all: the photo as it came.
-pub fn films() -> [Film; 16] {
+pub fn films() -> [Film; 18] {
     [
         Film { id: "original", maker: "", name: "Original", note: "The photo as it came", halation: 0.0, clump: 0.3 }
         Film { id: "gold-200", maker: "Kodak", name: "Gold 200", note: "Warm and sunny", halation: 0.08, clump: 0.42 }
@@ -45,6 +47,8 @@ pub fn films() -> [Film; 16] {
         Film { id: "hp5-plus", maker: "Ilford", name: "HP5 Plus", note: "Soft black and white", halation: 0.03, clump: 0.45 }
         Film { id: "instax", maker: "Fuji", name: "Instax", note: "Party snapshots", halation: 0.02, clump: 0.7 }
         Film { id: "fp-100c", maker: "Fuji", name: "FP-100C", note: "Rich peel-apart prints", halation: 0.02, clump: 0.6 }
+        Film { id: "max-800", maker: "Kodak", name: "Max 800", note: "Flash and parties", halation: 0.1, clump: 0.62 }
+        Film { id: "ccd", maker: "", name: "CCD sensor", note: "No film, just 2003", halation: 0.0, clump: 0.12 }
     ]
 }
 
@@ -66,27 +70,31 @@ pub fn stock_of(film: u32) -> Option<Stock> {
         13 => .Some(HP5_PLUS)
         14 => .Some(INSTAX)
         15 => .Some(FP_100C)
+        16 => .Some(MAX_800)
+        17 => .Some(CCD)
         _ => .None
     }
 }
 
 /// Whether people look at this film itself, and not at a print of it. Then its dust is dark.
-pub fn is_slide(film: u32) -> bool { match stock_of(film) { .Some(stock) => stock.negative is .None, .None => false } }
+pub fn is_slide(film: u32) -> bool { film != 17 && match stock_of(film) { .Some(stock) => stock.negative is .None, .None => false } }
 
 /// Whether a film has a black back, as instant film does.
 pub fn is_instant(film: u32) -> bool { film == 14 || film == 15 }
 
 /// Every camera, in the order people see them. The first is none, for the photo as it came.
-pub fn cameras() -> [Camera; 8] {
+pub fn cameras() -> [Camera; 10] {
     [
-        Camera { id: "none", maker: "", name: "Original", note: "The photo as it came", frame: .None, mist: 0.0, vignette: 0.0, films: [0] }
-        Camera { id: "instamatic", maker: "Kodak", name: "Instamatic", note: "Family snapshots, soft corners", frame: .None, mist: 0.16, vignette: 0.34, films: [1, 2, 3, 4, 5] }
-        Camera { id: "trip", maker: "Olympus", name: "Trip 35", note: "Holidays in the sun", frame: .None, mist: 0.05, vignette: 0.24, films: [2, 1, 10, 6, 13] }
-        Camera { id: "fuji", maker: "Fuji", name: "Rangefinder", note: "Clean and even", frame: .None, mist: 0.0, vignette: 0.06, films: [9, 10, 11, 12] }
-        Camera { id: "contax", maker: "Contax", name: "T2", note: "Crisp, dark corners", frame: .None, mist: 0.0, vignette: 0.3, films: [3, 4, 7, 11, 8] }
-        Camera { id: "leica", maker: "Leica", name: "M", note: "The reporter's choice", frame: .None, mist: 0.03, vignette: 0.18, films: [5, 6, 3, 8, 13] }
-        Camera { id: "gr", maker: "Ricoh", name: "GR", note: "Quick, for the street", frame: .None, mist: 0.0, vignette: 0.28, films: [8, 13, 7, 10] }
-        Camera { id: "instant", maker: "Instant", name: "Camera", note: "A print in its white card", frame: .Instant, mist: 0.3, vignette: 0.32, films: [14, 15] }
+        Camera { id: "none", maker: "", name: "Original", note: "The photo as it came", frame: .None, mist: 0.0, vignette: 0.0, flash: 0.0, softness: 0.0, films: [0] }
+        Camera { id: "instamatic", maker: "Kodak", name: "Instamatic", note: "Family snapshots, soft corners", frame: .None, mist: 0.16, vignette: 0.34, flash: 0.0, softness: 0.0, films: [1, 2, 3, 4, 5] }
+        Camera { id: "trip", maker: "Olympus", name: "Trip 35", note: "Holidays in the sun", frame: .None, mist: 0.05, vignette: 0.24, flash: 0.0, softness: 0.0, films: [2, 1, 10, 6, 13] }
+        Camera { id: "fuji", maker: "Fuji", name: "Rangefinder", note: "Clean and even", frame: .None, mist: 0.0, vignette: 0.06, flash: 0.0, softness: 0.0, films: [9, 10, 11, 12] }
+        Camera { id: "contax", maker: "Contax", name: "T2", note: "Crisp, dark corners", frame: .None, mist: 0.0, vignette: 0.3, flash: 0.0, softness: 0.0, films: [3, 4, 7, 11, 8] }
+        Camera { id: "leica", maker: "Leica", name: "M", note: "The reporter's choice", frame: .None, mist: 0.03, vignette: 0.18, flash: 0.0, softness: 0.0, films: [5, 6, 3, 8, 13] }
+        Camera { id: "gr", maker: "Ricoh", name: "GR", note: "Quick, for the street", frame: .None, mist: 0.0, vignette: 0.28, flash: 0.0, softness: 0.0, films: [8, 13, 7, 10] }
+        Camera { id: "instant", maker: "Instant", name: "Camera", note: "A print in its white card", frame: .Instant, mist: 0.3, vignette: 0.32, flash: 0.0, softness: 0.0, films: [14, 15] }
+        Camera { id: "funsaver", maker: "Kodak", name: "FunSaver", note: "Disposable, with a flash", frame: .None, mist: 0.12, vignette: 0.42, flash: 0.6, softness: 0.7, films: [16, 2] }
+        Camera { id: "ixus", maker: "Canon", name: "IXUS", note: "Pocket digital, 2003", frame: .None, mist: 0.1, vignette: 0.1, flash: 0.0, softness: 0.3, films: [17] }
     ]
 }
 
@@ -94,5 +102,5 @@ pub fn cameras() -> [Camera; 8] {
 pub fn effects_of(camera: Camera, film: u32) -> Effects {
     let all = films()
     let loaded = all[film.to_u64()]
-    Effects { grain: if film == 0 { 0.0 } else { 0.5 }, grain_size: loaded.clump, halation: loaded.halation, mist: camera.mist, vignette: camera.vignette }
+    Effects { grain: if film == 0 { 0.0 } else { 0.5 }, grain_size: loaded.clump, halation: loaded.halation, mist: camera.mist, vignette: camera.vignette, flash: camera.flash, softness: camera.softness }
 }

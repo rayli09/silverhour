@@ -6,11 +6,27 @@ Vintage film recipes for your photos: pick an old camera, load a film. It runs i
 
 **[Open Silverhour](https://silverhour.rdotli.workers.dev)**
 
-![A Greek harbour on Kodachrome 64, with the cameras and films on the left and the sliders on the right](art/screenshot.webp)
+![A German moated castle in the Soft Portra look, with the nine classics on the left and the sliders on the right](art/screenshot.webp)
+
+## The classics
+
+Nine looks people think of when they hear "vintage", one tap each and shown on your own photo:
+
+| Classic | Made with |
+| --- | --- |
+| Kodachrome | Leica M + Kodachrome 64 |
+| Family album | Kodak Instamatic + Gold 200 |
+| Soft Portra | Contax T2 + Portra 400 |
+| Gritty Tri-X | Ricoh GR + Tri-X 400 |
+| Neon night | Contax T2 + Vision3 500T |
+| Fuji green | Fuji Rangefinder + Superia 400 |
+| Faded instant | Instant Camera + Instax |
+| Party flash | Kodak FunSaver + Max 800 |
+| Y2K digicam | Canon IXUS + its CCD sensor |
 
 ## Cameras and films
 
-Pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain. Then crop, straighten and adjust, add a light leak, dust, a second exposure or a frame, and save a JPEG at full size.
+Or make your own: pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain. Then crop, straighten and adjust, add a flash, a light leak, dust, a second exposure or a frame, and save a JPEG at full size.
 
 | Camera | Films |
 | --- | --- |
@@ -21,8 +37,10 @@ Pick a camera, then load a film. The camera brings its lens, and the film brings
 | Leica M | Kodachrome 64, Ektachrome, Portra 400, Tri-X 400, HP5 Plus |
 | Ricoh GR | Tri-X 400, HP5 Plus, Vision3 500T, Superia 400 |
 | Instant Camera | Instax, FP-100C |
+| Kodak FunSaver | Max 800, UltraMax 400 |
+| Canon IXUS | none, it has a CCD sensor |
 
-The films are modelled on measurements from the makers' own data sheets: how each layer sees light, how dark it turns, and the color of its dyes. [How it works](docs/how-it-works.md) has the details.
+Most films are modelled on measurements from the makers' own data sheets: how each layer sees light, how dark it turns, and the color of its dyes. [How it works](docs/how-it-works.md) has the details.
 
 Silverhour has no connection to these companies.
 
@@ -35,7 +53,7 @@ web/build.sh
 python3 -m http.server 8080 --directory web/dist
 ```
 
-Then open `http://localhost:8080`. It's early: so far it has only been tested in Chromium.
+Then open `http://localhost:8080`. It's early: it is tested in Chromium and in Safari's engine.
 
 To check a change, run `blood check && blood test && blood lint`. For the browser tests, run `npm install && npx playwright install chromium && npm test` in `web/test`. [How it works](docs/how-it-works.md) explains the film model and where things are.
 

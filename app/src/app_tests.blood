@@ -22,6 +22,8 @@ fn orders(c: web.Cmds<silverhour_app.Msg>) -> str {
 fn with_photo() -> silverhour_app.State {
     let s = silverhour_app.State.new()
     let _ = hear(mut s, "opened", "1\n4000\n3000\n20200710\n1\n\nsea.side.jpg")
+    // It opens in the first classic. The tests start from a camera as it comes.
+    s.photos[0].edit = silverhour_app.Edit { seed: 1, ..silverhour_app.Edit.fresh(1, 1) }
     s
 }
 
@@ -90,9 +92,9 @@ test "values read as people expect" {
 test "removing photos keeps the right one open" {
     let s = with_photo()
     let _ = hear(mut s, "opened", "2\n900\n600\n20200101\n0\n\nb.png")
-    let _ = hear(mut s, "opened", "3\n900\n600\n20200101\n0\n3 12\nc.png")
+    let _ = hear(mut s, "opened", "3\n900\n600\n20200101\n0\n3\nc.png")
     assert s.at == 0
-    assert s.photos[2].edit.film == 12
+    assert s.photos[2].edit.film == 8
     let _ = act(mut s, .Open(2), "")
     let _ = act(mut s, .Remove(1), "")
     assert s.photos[s.at].id == 2
@@ -254,18 +256,65 @@ test "a recipe names the camera, the film and what was changed" {
     assert changed == "Brightness +20, Grain 80"
 }
 
-test "every sample shows a film its camera takes" {
-    for one in silverhour_app.samples() {
-        let films = silverhour.cameras()[one.camera.to_u64()].films
-        let found = false
-        for f in films { if f == one.film { found = true } }
-        assert found
+test "every classic is a recipe that reads back, and no two are the same" {
+    let all = silverhour_app.starters()
+    assert all.len() == silverhour_app.samples().len()
+    for i in 0..all.len() {
+        assert all[i].name == silverhour_app.samples()[i].recipe
+        let day = if all[i].edit.day > 0 { "&date=1" } else { "" }
+        assert silverhour_app.recipe_text("", all[i].edit).contains("$day&name=")
+        assert silverhour_app.classic_of(all[i].edit) == .Some(i.to_u32())
     }
 }
 
-test "a recipe card asks for photos with its camera and film" {
+test "a classic goes on a photo in one step, and brings its date only when it has one" {
+    let s = with_photo()
+    let _ = act(mut s, .Classic(7), "")
+    assert s.edit().camera == 8 && s.edit().film == 16 && s.edit().day == 20200710
+    assert silverhour_app.classic_of(s.edit()) == .Some(7u32)
+    let _ = act(mut s, .Classic(0), "")
+    assert s.edit().day == 0 && s.edit().camera == 5
+    let _ = act(mut s, .Slide(1), "0.9")
+    assert silverhour_app.classic_of(s.edit()) is .None
+    let _ = act(mut s, .Undo, "")
+    let _ = act(mut s, .Undo, "")
+    let _ = act(mut s, .Undo, "")
+    assert s.edit().is_plain()
+}
+
+test "a camera or film chosen after a classic starts clean, and hand changes stay" {
+    let s = with_photo()
+    let _ = act(mut s, .Classic(4), "")
+    let _ = act(mut s, .Pick(5), "")
+    assert s.edit().is_plain() && s.edit().camera == 5
+    let _ = act(mut s, .Classic(4), "")
+    let _ = act(mut s, .Slide(1), "0.9")
+    let _ = act(mut s, .Pick(5), "")
+    assert s.edit().tweaks[1] == 90 && !s.edit().is_plain()
+}
+
+test "photos open in the classic they were chosen for, or in the one on screen" {
     let s = silverhour_app.State.new()
-    assert act(mut s, .Use(0), "").contains("choose\n4 7")
+    assert act(mut s, .Use(4), "").contains("choose\n4")
+    let _ = hear(mut s, "opened", "1\n400\n300\n20200710\n1\n4\na.jpg")
+    let _ = hear(mut s, "opened", "2\n400\n300\n20200710\n1\n\nb.jpg")
+    assert silverhour_app.classic_of(s.photos[0].edit) == .Some(4u32) && silverhour_app.classic_of(s.photos[1].edit) == .Some(4u32)
+    let first = silverhour_app.State.new()
+    let _ = hear(mut first, "opened", "1\n400\n300\n20200710\n1\n\na.jpg")
+    assert silverhour_app.classic_of(first.edit()) == .Some(0u32)
+}
+
+test "the flash turns on and off, as strong as the camera has it" {
+    let s = with_photo()
+    let _ = act(mut s, .Flash, "")
+    assert s.edit().tweaks[17] == 50
+    let _ = act(mut s, .Flash, "")
+    assert s.edit().is_plain()
+    let _ = act(mut s, .Pick(8), "")
+    let _ = act(mut s, .Flash, "")
+    assert s.edit().tweaks[17] == 0
+    let _ = act(mut s, .Flash, "")
+    assert s.edit().is_plain()
 }
 
 test "a recipe reads back from its text" {
@@ -298,7 +347,7 @@ test "a link for a camera or film that doesn't exist is refused" {
 test "recipes are kept, replaced by name, removed and put back" {
     let s = with_photo()
     let _ = act(mut s, .Book, "")
-    assert s.naming == "Golden hour postcard"
+    assert s.naming == ""
     let _ = act(mut s, .Name, "Mine")
     assert act(mut s, .Keep, "").contains("keep\ncamera=instamatic&film=gold-200&name=Mine\n")
     let _ = act(mut s, .Slide(1), "0.5")
@@ -333,8 +382,8 @@ test "effects turn on and off, and shuffling moves them" {
     assert act(mut s, .Shuffle, "").contains(" 4 2 0 100 ")
     // Dust that is off is sent as none.
     assert act(mut s, .Tilt, "").is_empty()
-    assert act(mut s, .Dust, "").contains(" 60 40 50|")
-    assert act(mut s, .Dust, "").contains(" 60 0 50|")
+    assert act(mut s, .Dust, "").contains(" 60 40 50 0 0|")
+    assert act(mut s, .Dust, "").contains(" 60 0 50 0 0|")
     let _ = act(mut s, .Leak, "")
     assert s.edit().is_plain()
 }
@@ -371,12 +420,12 @@ test "leaks and dust travel in a recipe, a second photo does not" {
     assert text == "camera=instamatic&film=gold-200&frame=strip&leakStrength=80&leak=sprocket&dust=1&seed=1&name=Old"
     let .Some(one) = silverhour_app.recipe_from(text) else { assert false; return }
     assert one.edit.leak == 4 && one.edit.dusty && one.edit.seed == 1 && one.edit.second == 0 && one.edit.frame == 5
-    assert s.edit().cooked(one.edit) == s.edit()
+    assert s.edit().cooked(one.edit, 20200101) == s.edit()
     let (_, changes) = silverhour_app.recipe_of(s.edit())
     assert changes == "Light leak 80, Dust, Double exposure"
     // Any seed a link brings is one the app can count on from.
     let .Some(odd) = silverhour_app.recipe_from("camera=gr&film=tri-x-400&dust=1&seed=99999999999") else { assert false; return }
     assert odd.edit.seed == 9999
     // A recipe without them leaves a photo its own places.
-    assert silverhour_app.Edit { seed: 5, ..s.edit() }.cooked(silverhour_app.Edit.fresh(2, 2)).seed == 5
+    assert silverhour_app.Edit { seed: 5, ..s.edit() }.cooked(silverhour_app.Edit.fresh(2, 2), 0).seed == 5
 }

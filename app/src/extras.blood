@@ -1,4 +1,4 @@
-/// The extras: light leaks, dust and scratches, and double exposure.
+/// The extras: a flash, light leaks, dust and scratches, and double exposure.
 namespace silverhour_app
 
 const MOST_SEED: u32 = 9999
@@ -9,17 +9,26 @@ pub fn leaks() -> [(str, str); 5] {
 }
 
 /// A slider for each extra. It shows when its extra is on.
-pub fn extras() -> [Slider; 3] {
+pub fn extras() -> [Slider; 4] {
     [
         Slider { tweak: 14, key: "leakStrength", label: "Light", low: 10, high: 100, less: "Faint", more: "Strong" }
         Slider { tweak: 15, key: "dustAmount", label: "Dust", low: 5, high: 100, less: "A little", more: "A lot" }
         Slider { tweak: 16, key: "blend", label: "Blend", low: 5, high: 95, less: "First", more: "Second" }
+        Slider { tweak: 17, key: "flash", label: "Flash", low: 0, high: 100, less: "Gentle", more: "Strong" }
     ]
 }
 
 fn leak(mut s: State, kind: u32) {
     let next = s.edit()
     next.leak = kind
+    change(mut s, next, 0)
+}
+
+/// Turns the flash on, as strong as the camera has it, or off.
+fn flash(mut s: State) {
+    let own = own_tweaks(s)[17]
+    let next = s.edit()
+    next.tweaks[17] = if next.tweaks[17] > 0 { 0 } else if own > 0 { own } else { 50 }
     change(mut s, next, 0)
 }
 
@@ -57,7 +66,7 @@ fn is_second(s: State, id: u32) -> bool {
     false
 }
 
-fn draw_extras(s: State, edit: Edit, home: [i16; 17], mut v: web.View<Msg>) {
+fn draw_extras(s: State, edit: Edit, home: [i16; 19], mut v: web.View<Msg>) {
     let sliders = extras()
     let doubled = edit.second > 0 || s.doubling
     v.div { v =>
@@ -73,7 +82,7 @@ fn draw_extras(s: State, edit: Edit, home: [i16; 17], mut v: web.View<Msg>) {
     }
     v.div { v =>
         v.class("choices effects")
-        for (name, label, on, msg) in [("leak", "Light leak", edit.leak > 0, Msg.Leak), ("dust", "Dust", edit.dusty, Msg.Dust), ("double", "Double", doubled, Msg.Double)] {
+        for (name, label, on, msg) in [("flash", "Flash", edit.tweaks[17] > 0, Msg.Flash), ("leak", "Light leak", edit.leak > 0, Msg.Leak), ("dust", "Dust", edit.dusty, Msg.Dust), ("double", "Double", doubled, Msg.Double)] {
             v.button { v =>
                 v.data("effect", name)
                 v.aria("pressed", flag(on))
@@ -81,6 +90,13 @@ fn draw_extras(s: State, edit: Edit, home: [i16; 17], mut v: web.View<Msg>) {
                 v.el("i") { _ => () }
                 v.text(label)
             }
+        }
+    }
+    if edit.tweaks[17] > 0 {
+        v.div { v =>
+            v.class("extra")
+            v.key("flash")
+            draw_slider(s, edit, home, sliders[3], mut v)
         }
     }
     if edit.leak > 0 {

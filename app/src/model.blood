@@ -2,8 +2,9 @@
 namespace silverhour_app
 
 /// How many tweaks an edit has, in the order the film core reads them.
-pub const TWEAKS: u64 = 17
-/// The effects are the last tweaks: grain, grain size, halation, mist, vignette, then how much there is of each extra.
+pub const TWEAKS: u64 = 19
+/// The effects are the last tweaks: grain, grain size, halation, mist, vignette, then how much there is of each extra,
+/// the flash and the softness of the lens.
 const EFFECTS: u64 = 9
 
 /// A slider. Tweaks count in hundredths, so equal edits are exactly equal.
@@ -28,7 +29,7 @@ pub fn simple() -> [Slider; 3] {
 }
 
 /// The rest, behind "Fine-tune".
-pub fn fine() -> [Slider; 11] {
+pub fn fine() -> [Slider; 12] {
     [
         Slider { tweak: 4, key: "contrast", label: "Contrast", low: -100, high: 100, less: "", more: "" }
         Slider { tweak: 5, key: "highlights", label: "Highlights", low: -100, high: 100, less: "", more: "" }
@@ -40,6 +41,7 @@ pub fn fine() -> [Slider; 11] {
         Slider { tweak: 10, key: "grainSize", label: "Grain size", low: 0, high: 100, less: "", more: "" }
         Slider { tweak: 11, key: "halation", label: "Glow", low: 0, high: 100, less: "", more: "" }
         Slider { tweak: 12, key: "mist", label: "Mist", low: 0, high: 100, less: "", more: "" }
+        Slider { tweak: 18, key: "softness", label: "Soft lens", low: 0, high: 100, less: "", more: "" }
         Slider { tweak: 13, key: "vignette", label: "Dark corners", low: -100, high: 100, less: "", more: "" }
     ]
 }
@@ -51,17 +53,22 @@ pub fn range_of(tweak: u64) -> (i32, i32) {
     (-100, 100)
 }
 
-/// A recipe and the photo that shows it: a camera with a film in it. `taken` is when the shutter went.
-pub struct Sample { pub id: str, pub recipe: str, pub place: str, pub camera: u32, pub film: u32, pub taken: u32 }
+/// A classic: a look that everyone knows as vintage, as a recipe, and the photo that shows it. `taken` is when the shutter went.
+pub struct Sample { pub id: str, pub recipe: str, pub place: str, pub taken: u32, pub look: str }
 
-pub fn samples() -> [Sample; 6] {
+/// The classics, best known first. The looks go further than the film alone, to how such pictures reach us: printed by a
+/// lab, faded in an album, seen through a cheap lens. They are set by eye. `look` is what `recipe_from` reads.
+pub fn samples() -> [Sample; 9] {
     [
-        Sample { id: "montmartre", recipe: "Paris after dark", place: "Montmartre, Paris", camera: 4, film: 7, taken: 20190930 }
-        Sample { id: "karystos", recipe: "Greek summer", place: "Karystos, Greece", camera: 5, film: 5, taken: 20160718 }
-        Sample { id: "bernina", recipe: "Alpine slides", place: "Bernina Pass, Switzerland", camera: 2, film: 6, taken: 20070321 }
-        Sample { id: "viborg", recipe: "Street party", place: "Viborg, Denmark", camera: 7, film: 14, taken: 20170415 }
-        Sample { id: "rome", recipe: "Roman evening", place: "Tiber, Rome", camera: 6, film: 8, taken: 20130825 }
-        Sample { id: "seine", recipe: "Golden hour postcard", place: "Pont Royal, Paris", camera: 1, film: 1, taken: 20200710 }
+        Sample { id: "bernina", recipe: "Kodachrome", place: "Bernina Pass, Switzerland", taken: 20070321, look: "camera=leica&film=kodachrome-64&exposure=-18&warmth=10&contrast=30&shadows=-20&saturation=18&vignette=32&softness=25" }
+        Sample { id: "karystos", recipe: "Family album", place: "Karystos, Greece", taken: 20160718, look: "camera=instamatic&film=gold-200&exposure=15&warmth=38&tint=6&contrast=-10&saturation=-8&fade=50&mist=30&vignette=42&softness=60" }
+        Sample { id: "mespelbrunn", recipe: "Soft Portra", place: "Mespelbrunn, Germany", taken: 20100822, look: "camera=contax&film=portra-400&exposure=55&warmth=8&contrast=-20&highlights=-25&shadows=25&saturation=-10&fade=15&mist=30&vignette=5&softness=25" }
+        Sample { id: "rome", recipe: "Gritty Tri-X", place: "Tiber, Rome", taken: 20130825, look: "camera=gr&film=tri-x-400&contrast=45&shadows=-15&grain=80&grainSize=55&vignette=40&softness=20" }
+        Sample { id: "montmartre", recipe: "Neon night", place: "Montmartre, Paris", taken: 20190930, look: "camera=contax&film=vision-500t&warmth=-62&tint=-8&contrast=22&fade=18&halation=95&mist=30&softness=25" }
+        Sample { id: "copenhagen", recipe: "Fuji green", place: "Børsen, Copenhagen", taken: 20160226, look: "camera=fuji&film=superia-400&warmth=-6&tint=-42&contrast=8&fade=22&grain=60&vignette=22&softness=35" }
+        Sample { id: "viborg", recipe: "Faded instant", place: "Viborg, Denmark", taken: 20170415, look: "camera=instant&film=instax&exposure=20&warmth=32&tint=-12&contrast=-20&saturation=-10&fade=75&mist=50&vignette=45&softness=80" }
+        Sample { id: "abbotsford", recipe: "Party flash", place: "Abbotsford, Scotland", taken: 20180306, look: "camera=funsaver&film=max-800&date=1" }
+        Sample { id: "etoile", recipe: "Y2K digicam", place: "Arc de Triomphe, Paris", taken: 20240126, look: "camera=ixus&film=ccd&flash=35&date=1" }
     ]
 }
 
@@ -77,7 +84,7 @@ pub struct Edit {
     pub crop: Crop
     /// `yyyymmdd`, or 0 for no date.
     pub day: u32
-    pub tweaks: [i16; 17]
+    pub tweaks: [i16; 19]
     /// A light leak: its place in `leaks()` counted from 1, or 0 for none.
     pub leak: u32
     pub dusty: bool
@@ -93,10 +100,10 @@ fn hundredths(v: f32) -> i16 {
 }
 
 /// The settings of a camera with a film in it, before anyone changes them.
-pub fn tweaks_of(camera: u32, film: u32) -> [i16; 17] {
+pub fn tweaks_of(camera: u32, film: u32) -> [i16; 19] {
     let all = silverhour.cameras()
     let fx = silverhour.effects_of(all[camera.to_u64()], film)
-    [100, 0, 0, 0, 0, 0, 0, 0, 0, hundredths(fx.grain), hundredths(fx.grain_size), hundredths(fx.halation), hundredths(fx.mist), hundredths(fx.vignette), 60, 40, 50]
+    [100, 0, 0, 0, 0, 0, 0, 0, 0, hundredths(fx.grain), hundredths(fx.grain_size), hundredths(fx.halation), hundredths(fx.mist), hundredths(fx.vignette), 60, 40, 50, hundredths(fx.flash), hundredths(fx.softness)]
 }
 
 /// The frame that belongs to a camera, as its place in `silverhour.Frame.all()`.
@@ -259,7 +266,7 @@ pub struct State {
 pub fn State.new() -> State {
     State {
         photos: [], at: 0, shown: .None, comparing: false, stage: web.ResizeEvent { width: 0.0, height: 0.0, dpr: 1.0 },
-        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, cropping: .None, doubling: false, layers: [], focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
+        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, cropping: .None, doubling: false, layers: [], focus: .Page, draft: .None, runs: 0, trying: .None, tab: 5,
         status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, ready: false, save_note: "", trouble: "", asked: "",
         book: [], booking: false, naming: "", book_note: "", dropped: .None, given: .None, serving: .None
     }

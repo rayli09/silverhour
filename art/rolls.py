@@ -41,6 +41,8 @@ ROLLS = {
     "provia-100f": ("100F", "PROVIA", "#0b5b6e", "#ffffff", "#9fd3d6", "#e9e2c9"),
     "hp5-plus": ("400", "HP5", "#f3f2ee", INK, "#17794f", INK),
     "instax": ("", "INSTAX", "#f3f2ee", INK, "#4aa7d8", "#f0a3bd"),
+    "max-800": ("800", "MAX", "#f6b800", INK, "#6a2a8c", "#c9201d"),
+    "ccd": ("64MB", "MEMORY", "#23499b", "#ffffff", "#e8e6df", "#8fb4ee"),
     "fp-100c": ("100", "FP-100C", "#25262a", "#ffffff", "#d8262c", "#8c8f98"),
 }
 
@@ -161,6 +163,24 @@ def pack(film):
     photo.location = (0.12, 0.06, 2.65)
 
 
+def memory(film):
+    """The card of a digital camera: thick, blue, one corner cut off."""
+    body = material("body", (0.02, 0.05, 0.16), 0, 0.4)
+    w, h, cut = 1.85, 2.35, 0.75
+    outline = [(-w, -h), (w, -h), (w, h - cut), (w - cut, h), (-w, h)]
+    mesh = bpy.data.meshes.new("card")
+    n = len(outline)
+    mesh.from_pydata([(x, y, z) for y in (-0.25, 0.25) for x, z in outline], [],
+                     [tuple(range(n)), tuple(range(n, 2 * n))[::-1]] + [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)])
+    o = bpy.data.objects.new("card", mesh)
+    scene.collection.objects.link(o)
+    finish(o, body, 0.09)
+    front = sheet([(-1.62, -0.262), (1.62, -0.262)], 3.1, printed(label(film, 1250, 1200)), 0.012)
+    front.location.z = -0.55
+    # The slider that protects what is on it
+    box((-w - 0.01, 0, 1.15), (0.12, 0.3, 0.5), material("slider", (0.8, 0.8, 0.78), 0, 0.4), 0.03)
+
+
 folder, width, samples = sys.argv[1], int((sys.argv[2:] or [600])[0]), int((sys.argv[3:] or [128])[0])
 for film in sys.argv[4:] or ROLLS:
     for o in list(bpy.data.objects):
@@ -168,6 +188,9 @@ for film in sys.argv[4:] or ROLLS:
     if film in ("instax", "fp-100c"):
         pack(film)
         view = dict(look_at=(0.1, 0, 0.4), stand=(7, -33, 6), lens=140)
+    elif film == "ccd":
+        memory(film)
+        view = dict(look_at=(0, 0, 0), stand=(9, -33, 6), lens=190)
     else:
         canister(film)
         view = dict(look_at=(0.75, 0, 0.16), stand=(10, -33, 9), lens=190)

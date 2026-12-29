@@ -20,11 +20,15 @@ def measurements():
     """Every film in spectral_film_lut, read as plain data."""
     out = {}
     for f in sorted((SFL / 'src/spectral_film_lut/data').glob('*/*.py')):
-        for node in ast.walk(ast.parse(f.read_text())):
+        tree = ast.parse(f.read_text())
+        named = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Dict)}
+        for node in ast.walk(tree):
             if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'FilmData':
                 d = out[f.stem] = {}
                 for k in node.keywords:
-                    try: d[k.arg] = ast.literal_eval(k.value)
+                    try:
+                        v = k.value   # a few films keep a curve for each speed: `curve[800]`
+                        d[k.arg] = ast.literal_eval(named[v.value.id])[ast.literal_eval(v.slice)] if isinstance(v, ast.Subscript) else ast.literal_eval(v)
                     except ValueError: pass   # worked out in code there; not needed here
     return out
 F = measurements()
@@ -193,6 +197,21 @@ def bwcurve(id): c = fx(id)['sensitometry']['channels']['k']; x, i = np.unique(c
 def hp5sens():
     c = fx('ilford-hp5plus')['spectral_sensitivity']['channels']['k']; v = np.interp(W, c['wavelength'], c['value'], left=0, right=0)
     return np.clip(v, 0, None) / A * A.mean()      # the chart was made under tungsten light
+class Sensor:
+    """An early digital camera. It has no film to measure: this is set by eye after photos from pocket cameras of about 2003.
+    A small CCD saw few stops, so skies run out to white and shadows close, and the camera made colours loud."""
+    V = np.zeros((len(W), 3))
+    def __init__(s):
+        s.S = np.array([[1.09, -.07, -.02], [-.03, .94, .09], [-.03, .03, 1.0]]); s.K = inter(.11); s.con = 1.0; s.ref = np.zeros(3)
+        s.g = np.linspace(-3.5, 1.5, 256); stops = s.g / .30103
+        up, low = np.clip(stops, 0, None), np.clip(-stops, 0, None)
+        level = .485 + np.where(stops > 0, .52 * (1 - np.exp(-(up / 1.55) ** 1.25)) * 1.03, -.485 * (1 - np.exp(-(low / 2.35) ** 1.15)))
+        # Darks keep some blue, whites lean a little cool.
+        cast = np.array([[-.004], [.0], [.012]]) * np.clip(1 - level, 0, 1) ** 2 + np.array([[-.012], [.002], [.006]]) * np.clip(level, 0, 1) ** 2 * np.clip(6 * (1.0 - level), 0, 1)
+        s.a = -np.log10(np.clip(lin(np.clip(level + cast, 0, 1)), 3e-4, 1)); s.D = np.stack([W >= 590, (W >= 490) & (W < 590), W < 490]) * 1.0
+    def show(s, h): return 10 ** -(at(s.g, s.a, h) @ s.D) @ s.V
+    __call__ = lambda s, l: s.show(np.log10(np.clip(l @ s.S.T, 1e-5, None) / .18) @ s.K.T)
+for i, band in enumerate((W >= 590, (W >= 490) & (W < 590), W < 490)): Sensor.V[band, i] = 1 / band.sum()
 GREY = np.linspace(-9, 5.5, 160)          # stops around middle grey
 def balance(f, q, tint=None, tone=None):
     """What a lab does: brings the greys back towards neutral. `q` is how far; the rest is the film's own cast.
@@ -242,13 +261,17 @@ FILMS = {
  'hp5-plus':      (Silver(hp5sens(), bwcurve('ilford-hp5plus'), '2', con=.95), 0),
  'instax':        (Slide('fuji_instax_color', k=.03, con=.78, mid=.205), .5, lean((.03, 0, -.04), (0, 0, .02))),
  'fp-100c':       (Slide('fuji_fp100c', k=.05, con=.88), .5),
+ 'max-800':       (N('kodak_portra_800', K, k=.1, ev=.2, con=.98), .55, lean((-.02, -.012, .012), (-.012, 0, .035))),
+ 'ccd':           (Sensor(), 0),
 }
 
 MATCHED = pathlib.Path(__file__).with_name('matched.json')
 def bump(v, at, wide): return np.exp(-((v - at) / wide) ** 2) * np.clip(v * 12, 0, 1) * np.clip((1 - v) * 12, 0, 1)
 def matched(name, fix=None):
     """A film with its corrections from real scans: how its layers see colour, its leans, and its shadows, middle and lights."""
-    model, q, *lean_ = FILMS[name]; f = copy.deepcopy(model); lean_ = lean_[0] if lean_ else lean()
+    model, q, *lean_ = FILMS[name]; f = copy.deepcopy(model)
+    if isinstance(f, Sensor): return f
+    lean_ = lean_[0] if lean_ else lean()
     if fix is None: fix = json.loads(MATCHED.read_text()).get(name, [0] * 15)
     c, sh, hi, (low, mid, high) = np.split(np.array(fix, float), [6, 9, 12]); M = np.zeros((3, 3)); M[~np.eye(3, dtype=bool)] = c; M -= np.diag(M.sum(1))
     f.S = f.S + M
@@ -263,7 +286,7 @@ N_, L16 = 40, np.arange(400, 701, 20.)
 # clumps sharper than the 48 micron hole they are measured through, and Kodak and Ilford publish another number or none). So
 # these are set until a grey patch has the grain of the smoother scans of that film: see films/measure.js. FP-100C and Instax
 # have too few scans and are estimates.
-GRAIN = {'gold-200': 18, 'ultramax-400': 14.4, 'portra-400': 10.4, 'ektar-100': 7.6, 'ektachrome': 14, 'kodachrome-64': 21.6, 'vision-500t': 11.5, 'tri-x-400': 27, 'pro-400h': 14.5, 'superia-400': 13.3, 'velvia-50': 22, 'provia-100f': 14, 'hp5-plus': 18, 'instax': 7.2, 'fp-100c': 7.8}
+GRAIN = {'gold-200': 18, 'ultramax-400': 14.4, 'portra-400': 10.4, 'ektar-100': 7.6, 'ektachrome': 14, 'kodachrome-64': 21.6, 'vision-500t': 11.5, 'tri-x-400': 27, 'pro-400h': 14.5, 'superia-400': 13.3, 'velvia-50': 22, 'provia-100f': 14, 'hp5-plus': 18, 'instax': 7.2, 'fp-100c': 7.8, 'max-800': 23, 'ccd': 9}
 axis = np.concatenate([[0], np.geomspace(1e-4, 4.4763, 21)]); CUBE = scene(np.stack(np.meshgrid(axis, axis, axis, indexing='ij'), -1).reshape(-1, 3))
 def pack(f):
     neg = isinstance(f, (Negative, Silver)); e = np.log10(np.clip(CUBE @ f.S.T, 1e-5, None) / .18)
@@ -283,7 +306,7 @@ def pack(f):
     out['paper'] = (r[0], r[1] - r[0], a.T)
     d = np.stack([np.interp(h[:, i], r, a[:, i]) for i in range(3)], -1)
     d = np.vstack([d, np.zeros((40, 3)), np.repeat(np.linspace(0, d.max(), 200)[:, None], 3, 1)])
-    D16 = np.stack([np.interp(L16, W, q) for q in D]); true = 10 ** -(d @ D) @ V50; T = 10 ** -(d @ D16)
+    D16 = np.stack([np.interp(L16, W, q) for q in D]); true = 10 ** -(d @ D) @ getattr(f, 'V', V50); T = 10 ** -(d @ D16)
     w = 1 / (np.abs(true).max(1) + .01)
     out['weights'] = np.linalg.lstsq(np.vstack([T * w[:, None], np.eye(16) * .02]), np.vstack([true * w[:, None], np.zeros((16, 3))]), rcond=None)[0].T
     out['dyes'] = D16; return out

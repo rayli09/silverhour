@@ -4,12 +4,13 @@ namespace silverhour_app
 /// The most bytes a name has. A link could bring any.
 const LONGEST_NAME: u64 = 160
 
-/// The photo's own parts of `edit`, its crop and date, mean nothing here.
+/// The photo's own parts of `edit`, such as its crop, mean nothing here. A `day` other than 0 asks for the date it was taken.
 pub struct Recipe { pub name: str, pub edit: Edit }
 
 /// The same photo, with the camera, film and settings of a recipe. A double exposure stays with its photo.
-pub fn Edit.cooked(e: Edit, recipe: Edit) -> Edit {
-    let next = Edit { turns: e.turns, crop: e.crop, day: e.day, second: e.second, ..recipe }
+/// `taken` is the photo's date.
+pub fn Edit.cooked(e: Edit, recipe: Edit, taken: u32) -> Edit {
+    let next = Edit { turns: e.turns, crop: e.crop, day: if recipe.day > 0 { taken } else { 0u32 }, second: e.second, ..recipe }
     next.tweaks[16] = e.tweaks[16]
     if !recipe.is_flawed() { next.seed = e.seed }
     next
@@ -40,6 +41,7 @@ pub fn recipe_text(name: str, e: Edit) -> str {
     if e.leak > 0 { text = "$text&leak=${leaks()[e.leak.to_u64() - 1].0}" }
     if e.dusty { text = "$text&dust=1" }
     if e.is_flawed() { text = "$text&seed=${e.seed}" }
+    if e.day > 0 { text = "$text&date=1" }
     "$text&name=${name.replace("\n", " ").trim()}"
 }
 
@@ -63,6 +65,7 @@ pub fn recipe_from(text: str) -> Option<Recipe> {
     let kinds = leaks()
     for i in 0..kinds.len() { if kinds[i].0 == field(fields, "leak") { edit.leak = i.to_u32() + 1 } }
     edit.dusty = field(fields, "dust") == "1"
+    edit.day = if field(fields, "date") == "1" { 1u32 } else { 0u32 }
     edit.seed = std.num.min<u64>(std.num.parse_u64(field(fields, "seed")) ?? 0, MOST_SEED.to_u64()).to_u32()
     .Some(Recipe { name: name.trim(), edit })
 }
@@ -96,7 +99,7 @@ pub fn recipe_of(e: Edit) -> (str, str) {
     let changes = ""
     for one in all_sliders() {
         // The extras come last, and only the ones that are on.
-        if e.tweaks[one.tweak] == home[one.tweak] || one.tweak >= 14 { continue }
+        if e.tweaks[one.tweak] == home[one.tweak] || (one.tweak >= 14 && one.tweak <= 16) { continue }
         let comma = if changes.is_empty() { "" } else { ", " }
         changes = "$changes$comma${one.label} ${reads(e.tweaks[one.tweak].to_i32(), one.low, one.high)}"
     }
@@ -105,6 +108,7 @@ pub fn recipe_of(e: Edit) -> (str, str) {
         let much = if e.tweaks[tweak] == home[tweak] { "" } else { " ${e.tweaks[tweak]}" }
         changes = "$changes${if changes.is_empty() { "" } else { ", " }}$what$much"
     }
+    if e.day > 0 { changes = "$changes${if changes.is_empty() { "" } else { ", " }}Date" }
     (name, changes)
 }
 
@@ -114,11 +118,19 @@ fn in_words(e: Edit) -> str {
     if changes.is_empty() { name } else { "$name, $changes" }
 }
 
-/// The recipes that come with Silverhour.
-fn starters() -> Vec<Recipe> {
+/// The recipes that come with Silverhour: the classics, in the order of `samples()`.
+pub fn starters() -> Vec<Recipe> {
     let all: Vec<Recipe> = []
-    for one in samples() { all.push(Recipe { name: one.recipe.clone(), edit: Edit.fresh(one.camera, one.film) }) }
+    for one in samples() { if recipe_from("${one.look}&name=${one.recipe}") is .Some(recipe) { all.push(recipe.clone()) } }
     all
+}
+
+/// The place of the classic that `e` is, if nobody changed it since.
+pub fn classic_of(e: Edit) -> Option<u32> {
+    let mine = recipe_text("", e)
+    let i: u32 = 0
+    for one in starters() { if recipe_text("", one.edit) == mine { return .Some(i) }; i += 1 }
+    .None
 }
 
 fn show_book(mut s: State, mut c: web.Cmds<Msg>) {
@@ -173,7 +185,7 @@ fn put_back(mut s: State, mut c: web.Cmds<Msg>) {
 
 fn cook(mut s: State, mut c: web.Cmds<Msg>, recipe: Recipe) {
     if s.is_empty() { return }
-    change(mut s, s.edit().cooked(recipe.edit), 0)
+    change(mut s, s.edit().cooked(recipe.edit, s.photos[s.at].taken), 0)
     send(mut c, "book", "close")
     say(mut s, mut c, recipe.name)
 }
@@ -185,7 +197,7 @@ fn cook_all(mut s: State, mut c: web.Cmds<Msg>) {
     for i in 0..s.photos.len() {
         // The same dust on every photo would give it away.
         let own = s.photos[i].edit.seed
-        s.photos[i].change(Edit { seed: own, ..s.photos[i].edit.cooked(recipe) }, 0)
+        s.photos[i].change(Edit { seed: own, ..s.photos[i].edit.cooked(recipe, s.photos[i].taken) }, 0)
     }
     send(mut c, "book", "close")
     say(mut s, mut c, "Used on all ${s.photos.len()} photos")
@@ -268,7 +280,7 @@ fn draw_book(s: State, mut v: web.View<Msg>) {
                 }
             }
         }
-        v.h3 { v => v.text("From Silverhour") }
+        v.h3 { v => v.text("The classics") }
         v.ul { v =>
             let i: u32 = 0
             for one in starters() { v.li { v => draw_row(one, .CookStarter(i), mut v) }; i += 1 }

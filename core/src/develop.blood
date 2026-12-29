@@ -15,9 +15,13 @@ pub struct Effects {
     pub halation: f32
     pub mist: f32
     pub vignette: f32
+    /// How strongly a small flash on the camera lights what is near.
+    pub flash: f32
+    /// How little detail the lens draws, most of all in the corners.
+    pub softness: f32
 }
 
-pub const NO_EFFECTS: Effects = Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 0.0 }
+pub const NO_EFFECTS: Effects = Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 0.0, flash: 0.0, softness: 0.0 }
 
 /// What can go wrong with a film, for those who like that.
 @derive(Copy, Eq, Show)
@@ -41,13 +45,23 @@ pub struct Recipe { pub table: Vec<f32>, pub effects: Effects, pub mono: bool, p
 
 fn to_byte(v: f32) -> u8 { (clamp01(v) * 255.0 + 0.5).to_u8() }
 
+/// How much brighter a flash makes a spot, for red, green and blue. `r` is 0 in the middle of the photo and 1 in its corners,
+/// `around` is the light that was there already. The camera counts on the flash, so the rest of the scene gets darker. What is
+/// in the shade gains the most, as a face in front of a window does.
+fn flash_at(flash: f32, r: f32, around: f32) -> [f32; 3] {
+    let rest = 1.0 - 0.6 * flash
+    let beam = flash * std.f32.exp(-3.0 * r) * 0.62 / (around + 0.16)
+    [rest + beam * 0.97, rest + beam, rest + beam * 1.07]
+}
+
 /// Develops straight RGBA8 `pixels` in place. Alpha is left alone.
 pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails { DevelopError } {
     let expected = width * height * 4
     if pixels.len() != expected || expected == 0 { fail DevelopError.WrongSize { expected, found: pixels.len() } }
     let fx = recipe.effects
     let light = light_table()
-    let glow: Option<Glow> = if fx.halation > 0.0 || fx.mist > 0.0 { .Some(Glow.of(pixels, width, height)?) } else { .None }
+    let blurred: Option<Glow> = if fx.softness > 0.0 { .Some(Glow.soft(pixels, width, height)?) } else { .None }
+    let glow: Option<Glow> = if fx.halation > 0.0 || fx.mist > 0.0 || fx.flash > 0.0 { .Some(Glow.of(pixels, width, height)?) } else { .None }
     let tile: Vec<u8> = if fx.grain > 0.0 { grain_tile() } else { [] }
     let cell = grain_cell(width, height, fx.grain_size)
     // Half way is the film as measured. Clumps smaller than a pixel even out.
@@ -63,8 +77,21 @@ pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails 
         for x in 0..width {
             let p = (y * width + x) * 4
             let c: [f32; 3] = [light[pixels[p].to_u64()], light[pixels[p + 1].to_u64()], light[pixels[p + 2].to_u64()]]
+            let dx = x.to_f32() + 0.5 - half_w
+            let dy = y.to_f32() + 0.5 - half_h
+            // 0 in the middle, 1 in the corners.
+            let r = (dx * dx + dy * dy) * corner
+            if blurred is .Some(b) {
+                let drawn = b.at(x, y)
+                let k = clamp01(fx.softness * (0.6 + r))
+                for i in 0..3u64 { c[i] = mix(c[i], drawn[i], k) }
+            }
             if glow is .Some(g) {
                 let spread = g.at(x, y)
+                if fx.flash > 0.0 {
+                    let lit = flash_at(fx.flash, r, luminance([spread[0], spread[1], spread[2]]))
+                    for i in 0..3u64 { c[i] = c[i] * lit[i] }
+                }
                 // The glow shows around a light, not on it: the light itself is already as bright as the film goes.
                 let ring = spread[3] * fx.halation * 3.4 * (1.0 - clamp01(luminance(c)))
                 let veil = fx.mist * 0.42
@@ -73,9 +100,6 @@ pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails 
                 c[2] = mix(c[2], std.num.max<f32>(spread[2], c[2] * 0.55), veil) + ring * 0.05
             }
             if fx.vignette != 0.0 {
-                let dx = x.to_f32() + 0.5 - half_w
-                let dy = y.to_f32() + 0.5 - half_h
-                let r = (dx * dx + dy * dy) * corner
                 let fall = 1.0 - fx.vignette * 0.72 * r * r * (1.5 - 0.5 * r)
                 for i in 0..3u64 { c[i] = c[i] * fall }
             }
