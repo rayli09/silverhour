@@ -319,6 +319,10 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
             return
         }
         v.div { v =>
+            v.class("beam")
+            for part in ["silver", "gold", "pin"] { v.el("i") { v => v.class(part) } }
+        }
+        v.div { v =>
             v.class("start")
             v.h2 { v => v.text("Start with a photo") }
             v.p { v => v.text("It never leaves this device.") }

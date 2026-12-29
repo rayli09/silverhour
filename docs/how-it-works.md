@@ -32,10 +32,12 @@ To change a film, edit its line in `FILMS` in `films/fit.py` and run it. If its 
 
 - `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.
 - `films/` fits the films to their measurements and to real scans.
-- `art/` draws the icon, and models three of the cameras and all the film rolls in 3D.
+- `art/` draws the icon and the grain on the page, and models three of the cameras and all the film rolls in 3D.
 - `app/` is the interface: the state, what each click and key does, and the page drawn from it. It uses [blood-web](https://github.com/anomalyco/blood-web), the web framework from Blood's makers. `app/page` writes the first screen into the page at build time, so it shows before the app has loaded.
 - `web/src/` is what the browser calls, compiled to WebAssembly. It also writes the JPEG.
 - `web/site/` is the page's script, for what the framework can't do yet: `app.js` opens photo files and downloads the results, `darkroom.js` runs the film core in a worker, and `film.js` draws the preview with WebGL 2. A test compares that drawing with the core.
+
+[Design](design.md) says how the page should look.
 
 The interface sends the script orders, such as `draw` or `save`, and the script reports back, such as `opened` or `saved`. `orders` in `app.js` and `heard` in `app/src/update.blood` list them.
 

@@ -13,7 +13,7 @@ from studio import *
 
 here = os.path.dirname(os.path.abspath(__file__))
 work = tempfile.mkdtemp()
-face = TTFont(os.path.join(here, "../web/site/font/geist.woff2"))
+face = TTFont(os.path.join(here, "geist.woff2"))
 face.flavor = None
 face.save(os.path.join(work, "geist.ttf"))
 

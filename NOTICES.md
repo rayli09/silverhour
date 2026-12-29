@@ -24,6 +24,6 @@ The sample photos show places in Europe. They are Wikimedia Commons featured pic
 | Viborg, Denmark | [Les Parapluies de Viborg](https://commons.wikimedia.org/wiki/File:Les_Parapluies_de_Viborg.jpg) |
 | Bernina Pass, Switzerland | [Berninabahn im Winter](https://commons.wikimedia.org/wiki/File:Berninabahn_zwischen_Lagalb_und_Ospizio_Bernina_im_Winter.jpg) |
 
-The page uses the [Geist](https://github.com/vercel/geist-font) typeface under the [SIL Open Font License](licenses/Geist-OFL.txt).
+The page uses the [Familjen Grotesk](https://github.com/Familjen-Sthlm/Familjen-Grotesk) typeface under the [SIL Open Font License](licenses/FamiljenGrotesk-OFL.txt). The labels on the film rolls use [Geist](https://github.com/vercel/geist-font) under the [same license](licenses/Geist-OFL.txt).
 
 The interface is built with [blood-web](https://github.com/anomalyco/blood-web) under the [MIT License](licenses/blood-web.txt). `web/site/blood-dom.js` is a copy of its browser runtime.
