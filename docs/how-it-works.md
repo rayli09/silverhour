@@ -12,7 +12,7 @@ Steps 2 and 3 are worked out once for a 33×33×33 table, which the preview and 
 ## Layout
 
 - `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.
-- `art/` models the icon and one camera picture in 3D, and draws the flat icon for browser tabs.
+- `art/` draws the icon, and models one of the camera pictures in 3D.
 - `web/src/` is what the browser calls, compiled to WebAssembly. It also writes the JPEG.
 - `web/site/` is the page. Its JavaScript draws the preview with WebGL 2, and a test compares that with the core.
 
