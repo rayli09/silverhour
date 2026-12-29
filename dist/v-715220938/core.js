@@ -66,12 +66,15 @@ export async function loadCore(bytes) {
       const t = packed(tweaks);
       return borrow([t, pixels], (a, p) => { check(e.develop_photo(film, a, t.length, p, pixels.length, width, height, day)); return copy(p, pixels.length); });
     },
-    export(film, tweaks, pixels, width, height, day, frame) {
-      const t = packed(tweaks), room = Math.ceil(pixels.length * 0.75) + 65536;
-      return borrow([t, pixels, room], (a, p, out) => {
-        const size = e.export_photo(film, a, t.length, p, pixels.length, width, height, day, frame, out, room) >>> 0;
+    /** `bands` gives the photo's pixels a piece at a time, so a big one is never held twice. */
+    export(film, tweaks, bands, width, height, day, frame) {
+      const t = packed(tweaks), room = width * height * 4 + 65536;
+      return borrow([t, room], (a, p) => {
+        let at = p;
+        for (const band of bands) { new Uint8Array(e.memory.buffer, at, band.length).set(band); at += band.length; }
+        const size = e.export_photo(film, a, t.length, p, room, width, height, day, frame) >>> 0;
         if (size === 0) throw new Error('This photo could not be exported.');
-        return copy(out, size);
+        return copy(p, size);
       });
     },
   };

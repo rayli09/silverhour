@@ -43,12 +43,22 @@ void main() {
 }`;
 
 export class Film {
-  /** `tile` is the core's grain tile. */
-  constructor(canvas, tile) {
+  /** `tile` is the core's grain tile. `restored` is called when everything has to be drawn again. */
+  constructor(canvas, tile, restored = () => {}) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
     if (!gl) throw new Error('Silverhour needs WebGL 2, which this browser does not have.');
     this.canvas = canvas;
     this.gl = gl;
+    this.tile = tile;
+    this.start();
+    // A phone can take the GPU away while the page is in the background.
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => { this.start(); restored(); });
+  }
+
+  start() {
+    const { gl, tile } = this;
+    this.photo = this.table = this.stamp = undefined;
     const program = this.program = gl.createProgram();
     for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
       const s = gl.createShader(kind);
