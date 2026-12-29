@@ -21,7 +21,7 @@ pub struct Slider {
 /// The three sliders everyone sees.
 pub fn simple() -> [Slider; 3] {
     [
-        Slider { tweak: 0, key: "strength", label: "Filter", low: 0, high: 100, less: "Less", more: "More" }
+        Slider { tweak: 0, key: "strength", label: "Film", low: 0, high: 100, less: "Less", more: "More" }
         Slider { tweak: 1, key: "exposure", label: "Brightness", low: -200, high: 200, less: "Darker", more: "Brighter" }
         Slider { tweak: 2, key: "warmth", label: "Color", low: -100, high: 100, less: "Cooler", more: "Warmer" }
     ]
@@ -51,24 +51,26 @@ pub fn range_of(tweak: u64) -> (i32, i32) {
     (-100, 100)
 }
 
-/// A photo to try, opened with the filter that suits it. `taken` is when the shutter went.
-pub struct Sample { pub id: str, pub place: str, pub filter: u32, pub taken: u32 }
+/// A photo to try, opened with the camera and the film that suit it. `taken` is when the shutter went.
+pub struct Sample { pub id: str, pub place: str, pub camera: u32, pub film: u32, pub taken: u32 }
 
 pub fn samples() -> [Sample; 6] {
     [
-        Sample { id: "montmartre", place: "Montmartre, Paris", filter: 1, taken: 20190930 }
-        Sample { id: "karystos", place: "Karystos, Greece", filter: 2, taken: 20160718 }
-        Sample { id: "bernina", place: "Bernina Pass, Switzerland", filter: 4, taken: 20070321 }
-        Sample { id: "viborg", place: "Viborg, Denmark", filter: 5, taken: 20170415 }
-        Sample { id: "rome", place: "Tiber, Rome", filter: 3, taken: 20130825 }
-        Sample { id: "seine", place: "Pont Royal, Paris", filter: 1, taken: 20200710 }
+        Sample { id: "montmartre", place: "Montmartre, Paris", camera: 4, film: 7, taken: 20190930 }
+        Sample { id: "karystos", place: "Karystos, Greece", camera: 5, film: 5, taken: 20160718 }
+        Sample { id: "bernina", place: "Bernina Pass, Switzerland", camera: 2, film: 6, taken: 20070321 }
+        Sample { id: "viborg", place: "Viborg, Denmark", camera: 7, film: 14, taken: 20170415 }
+        Sample { id: "rome", place: "Tiber, Rome", camera: 6, film: 8, taken: 20130825 }
+        Sample { id: "seine", place: "Pont Royal, Paris", camera: 1, film: 1, taken: 20200710 }
     ]
 }
 
 /// Everything done to one photo.
 @derive(Copy, Eq, Show)
 pub struct Edit {
-    pub filter: u32
+    /// Places in `silverhour.cameras()` and `silverhour.films()`.
+    pub camera: u32
+    pub film: u32
     pub frame: u32
     /// Quarter turns.
     pub turns: u32
@@ -82,34 +84,39 @@ fn hundredths(v: f32) -> i16 {
     (if scaled < 0.0 { scaled - 0.5 } else { scaled + 0.5 }).to_i16()
 }
 
-/// A filter's own settings, before anyone changes them.
-pub fn tweaks_of(filter: u32) -> [i16; 14] {
-    let fx = silverhour.filters()[filter.to_u64()].effects
+/// The settings of a camera with a film in it, before anyone changes them.
+pub fn tweaks_of(camera: u32, film: u32) -> [i16; 14] {
+    let all = silverhour.cameras()
+    let fx = silverhour.effects_of(all[camera.to_u64()], film)
     [100, 0, 0, 0, 0, 0, 0, 0, 0, hundredths(fx.grain), hundredths(fx.grain_size), hundredths(fx.halation), hundredths(fx.mist), hundredths(fx.vignette)]
 }
 
-/// The frame that belongs to a filter, as its place in `silverhour.Frame.all()`.
-pub fn frame_of(filter: u32) -> u32 {
-    let own = silverhour.filters()[filter.to_u64()].frame
+/// The frame that belongs to a camera, as its place in `silverhour.Frame.all()`.
+pub fn frame_of(camera: u32) -> u32 {
+    let own = silverhour.cameras()[camera.to_u64()].frame
     let frames = silverhour.Frame.all()
     for i in 0..frames.len() { if frames[i] == own { return i.to_u32() } }
     0
 }
 
-pub fn Edit.fresh(filter: u32) -> Edit { Edit { filter, frame: frame_of(filter), turns: 0, day: 0, tweaks: tweaks_of(filter) } }
+/// The film a camera comes with.
+pub fn loaded(camera: u32) -> u32 { silverhour.cameras()[camera.to_u64()].films[0] }
 
-/// Whether nothing but the filter and the turn was changed.
-pub fn Edit.is_plain(e: Edit) -> bool { Edit { turns: e.turns, ..Edit.fresh(e.filter) } == e }
+pub fn Edit.fresh(camera: u32, film: u32) -> Edit { Edit { camera, film, frame: frame_of(camera), turns: 0, day: 0, tweaks: tweaks_of(camera, film) } }
 
-/// The same edit through another filter. Effects and the frame follow it, except the ones a person set.
-pub fn Edit.through(e: Edit, filter: u32) -> Edit {
-    let was = tweaks_of(e.filter)
-    let new = tweaks_of(filter)
+/// Whether nothing but the camera, the film and the turn was changed.
+pub fn Edit.is_plain(e: Edit) -> bool { Edit { turns: e.turns, ..Edit.fresh(e.camera, e.film) } == e }
+
+/// The same edit with another camera and film. Effects and the frame follow them, except the ones a person set.
+pub fn Edit.through(e: Edit, camera: u32, film: u32) -> Edit {
+    let was = tweaks_of(e.camera, e.film)
+    let new = tweaks_of(camera, film)
     let next = e
-    next.filter = filter
+    next.camera = camera
+    next.film = film
     next.tweaks[0] = 100
     for i in EFFECTS..TWEAKS { if e.tweaks[i] == was[i] { next.tweaks[i] = new[i] } }
-    if e.frame == frame_of(e.filter) { next.frame = frame_of(filter) }
+    if e.frame == frame_of(e.camera) { next.frame = frame_of(camera) }
     next
 }
 
@@ -219,7 +226,7 @@ pub fn State.new() -> State {
 pub fn State.is_empty(s: State) -> bool { s.photos.is_empty() }
 
 /// The edit the controls show. With no photo open, a fresh one.
-pub fn State.edit(s: State) -> Edit { if s.is_empty() { Edit.fresh(1) } else { s.photos[s.at].edit } }
+pub fn State.edit(s: State) -> Edit { if s.is_empty() { Edit.fresh(1, loaded(1)) } else { s.photos[s.at].edit } }
 
 pub fn State.find(s: State, id: u32) -> Option<u64> {
     for i in 0..s.photos.len() { if s.photos[i].id == id { return .Some(i) } }

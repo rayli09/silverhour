@@ -6,17 +6,23 @@ Make your photos look like they came from an old camera. It runs in your browser
 
 **[Open Silverhour](https://silverhour.rdotli.workers.dev)**
 
-![A Greek harbour in the Celadon filter, with the five cameras on the left and the sliders on the right](art/screenshot.webp)
+![A Greek harbour on Kodachrome 64, with the cameras and films on the left and the sliders on the right](art/screenshot.webp)
 
-## Cameras
+## Cameras and films
 
-| Filter | Like | Look |
-| --- | --- | --- |
-| Marigold | a Kodak Instamatic | Warm family snapshots with soft corners |
-| Celadon | a Fuji rangefinder | Clean light and cool greens |
-| Press | a Ricoh GR | Hard black and white for the street |
-| Chrome | a Leica M | Slide film: deep reds, dark blue skies |
-| Sunporch | an instant camera | A faded print in its white card |
+Pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain.
+
+| Camera | Films |
+| --- | --- |
+| Kodak Instamatic | Gold 200, UltraMax 400, Portra 400, Ektar 100, Kodachrome 64 |
+| Olympus Trip 35 | UltraMax 400, Gold 200, Superia 400, Ektachrome, HP5 Plus |
+| Fuji Rangefinder | Pro 400H, Superia 400, Velvia 50, Provia 100F |
+| Contax T2 | Portra 400, Ektar 100, Vision3 500T, Velvia 50, Tri-X 400 |
+| Leica M | Kodachrome 64, Ektachrome, Portra 400, Tri-X 400, HP5 Plus |
+| Ricoh GR | Tri-X 400, HP5 Plus, Vision3 500T, Superia 400 |
+| Instant Camera | Instax, FP-100C |
+
+The films are modelled on measurements from the makers' own data sheets: how each layer sees light, how dark it turns, and the color of its dyes. [How it works](docs/how-it-works.md) has the details.
 
 Silverhour has no connection to these companies.
 
@@ -35,4 +41,4 @@ To check a change, run `blood check && blood test && blood lint`. For the browse
 
 ## License
 
-[MIT](LICENSE). The sample photos and the typeface are credited in [NOTICES.md](NOTICES.md).
+[MIT](LICENSE). The film data, the sample photos and the typeface are credited in [NOTICES.md](NOTICES.md).

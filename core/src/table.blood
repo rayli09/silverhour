@@ -7,8 +7,8 @@ pub const SIDE: u64 = 33
 /// The brightest light the table knows, where 1 is the white of the photo. White falls exactly on step 22, so it stays white.
 pub const BRIGHTEST: f32 = 4.4762653
 
-/// Fills `out` with RGBA texels, red fastest. Steps are even in the fourth root of light, which is close to how it looks.
-pub fn bake(film: Film, tweaks: Tweaks, mut out: [f32]) fails { DevelopError } {
+/// Fills `out` with RGBA texels, red fastest. Alpha is how much the film's grain moves that colour. Steps are even in the fourth root of light, which is close to how it looks.
+pub fn bake(film: Option<Stock>, tweaks: Tweaks, mut out: [f32]) fails { DevelopError } {
     let expected = SIDE * SIDE * SIDE * 4
     if out.len() != expected { fail DevelopError.WrongSize { expected, found: out.len() } }
     let steps: [f32; 33] = [0.0; 33]
@@ -24,7 +24,7 @@ pub fn bake(film: Film, tweaks: Tweaks, mut out: [f32]) fails { DevelopError } {
                 out[p] = c[0]
                 out[p + 1] = c[1]
                 out[p + 2] = c[2]
-                out[p + 3] = 1.0
+                out[p + 3] = c[3]
                 p += 4
             }
         }
@@ -36,7 +36,7 @@ fn place(light: f32) -> f32 {
 }
 
 /// Reads `table` for `light`, mixing the eight nearest entries as a GPU does.
-pub fn look_up(table: [f32], light: [f32; 3]) -> [f32; 3] {
+pub fn look_up(table: [f32], light: [f32; 3]) -> [f32; 4] {
     let x = place(light[0])
     let y = place(light[1])
     let z = place(light[2])
@@ -49,8 +49,8 @@ pub fn look_up(table: [f32], light: [f32; 3]) -> [f32; 3] {
     let base = ((k * SIDE + j) * SIDE + i) * 4
     let row = SIDE * 4
     let layer = SIDE * SIDE * 4
-    let out: [f32; 3] = [0.0, 0.0, 0.0]
-    for c in 0..3u64 {
+    let out: [f32; 4] = [0.0; 4]
+    for c in 0..4u64 {
         let p = base + c
         let near = mix(mix(table[p], table[p + 4], u), mix(table[p + row], table[p + row + 4], u), v)
         let far = mix(mix(table[p + layer], table[p + layer + 4], u), mix(table[p + layer + row], table[p + layer + row + 4], u), v)

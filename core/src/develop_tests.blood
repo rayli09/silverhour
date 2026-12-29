@@ -9,7 +9,7 @@ fn flat(w: u64, h: u64, v: u8) -> Vec<u8> {
 fn plain(effects: Effects) -> Recipe fails { DevelopError } {
     let table: Vec<f32> = []
     for _ in 0..SIDE * SIDE * SIDE * 4 { table.push(0.0) }
-    bake(filters()[0].film, NO_TWEAKS, mut table)?
+    bake(.None, NO_TWEAKS, mut table)?
     Recipe { table, effects, mono: false, date: .None }
 }
 

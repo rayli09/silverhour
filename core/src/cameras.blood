@@ -1,0 +1,92 @@
+/// The cameras, and the films that go in them. A camera brings its lens and its frame, a film its colour and its grain.
+namespace silverhour
+
+pub struct Film {
+    /// Stable, so saved settings keep working.
+    pub id: str
+    pub maker: str
+    pub name: str
+    pub note: str
+    /// How far bright lights bleed into the film. Films without a dark backing glow the most.
+    pub halation: f32
+    /// The size of a clump of grain, from 0 to 1.
+    pub clump: f32
+}
+
+pub struct Camera {
+    pub id: str
+    pub maker: str
+    pub name: str
+    pub note: str
+    pub frame: Frame
+    /// What its lens does: how much light it spreads, and how dark its corners get.
+    pub mist: f32
+    pub vignette: f32
+    /// The films it takes, by their place in `films()`. The first is in it when someone picks it up.
+    pub films: Vec<u32>
+}
+
+/// Every film. The first is none at all: the photo as it came.
+pub fn films() -> [Film; 16] {
+    [
+        Film { id: "original", maker: "", name: "Original", note: "The photo as it came", halation: 0.0, clump: 0.3 }
+        Film { id: "gold-200", maker: "Kodak", name: "Gold 200", note: "Warm and sunny", halation: 0.16, clump: 0.42 }
+        Film { id: "ultramax-400", maker: "Kodak", name: "UltraMax 400", note: "Bright and punchy", halation: 0.16, clump: 0.5 }
+        Film { id: "portra-400", maker: "Kodak", name: "Portra 400", note: "Soft, lovely skin", halation: 0.05, clump: 0.4 }
+        Film { id: "ektar-100", maker: "Kodak", name: "Ektar 100", note: "Bold and very fine", halation: 0.05, clump: 0.22 }
+        Film { id: "kodachrome-64", maker: "Kodak", name: "Kodachrome 64", note: "Deep reds, 1970s", halation: 0.05, clump: 0.28 }
+        Film { id: "ektachrome", maker: "Kodak", name: "Ektachrome", note: "Clean, cool slides", halation: 0.05, clump: 0.25 }
+        Film { id: "vision-500t", maker: "Kodak", name: "Vision3 500T", note: "Movie nights, red glow", halation: 0.62, clump: 0.5 }
+        Film { id: "tri-x-400", maker: "Kodak", name: "Tri-X 400", note: "Gritty black and white", halation: 0.06, clump: 0.3 }
+        Film { id: "pro-400h", maker: "Fuji", name: "Pro 400H", note: "Airy, minty shadows", halation: 0.05, clump: 0.42 }
+        Film { id: "superia-400", maker: "Fuji", name: "Superia 400", note: "Everyday, cool greens", halation: 0.12, clump: 0.5 }
+        Film { id: "velvia-50", maker: "Fuji", name: "Velvia 50", note: "Vivid landscapes", halation: 0.04, clump: 0.2 }
+        Film { id: "provia-100f", maker: "Fuji", name: "Provia 100F", note: "True to life", halation: 0.04, clump: 0.2 }
+        Film { id: "hp5-plus", maker: "Ilford", name: "HP5 Plus", note: "Soft black and white", halation: 0.06, clump: 0.3 }
+        Film { id: "instax", maker: "Fuji", name: "Instax", note: "Party snapshots", halation: 0.04, clump: 0.7 }
+        Film { id: "fp-100c", maker: "Fuji", name: "FP-100C", note: "Rich peel-apart prints", halation: 0.04, clump: 0.6 }
+    ]
+}
+
+/// What a film was measured to do. None for the first, and for a place with no film.
+pub fn stock_of(film: u32) -> Option<Stock> {
+    match film {
+        1 => .Some(GOLD_200)
+        2 => .Some(ULTRAMAX_400)
+        3 => .Some(PORTRA_400)
+        4 => .Some(EKTAR_100)
+        5 => .Some(KODACHROME_64)
+        6 => .Some(EKTACHROME)
+        7 => .Some(VISION_500T)
+        8 => .Some(TRI_X_400)
+        9 => .Some(PRO_400H)
+        10 => .Some(SUPERIA_400)
+        11 => .Some(VELVIA_50)
+        12 => .Some(PROVIA_100F)
+        13 => .Some(HP5_PLUS)
+        14 => .Some(INSTAX)
+        15 => .Some(FP_100C)
+        _ => .None
+    }
+}
+
+/// Every camera, in the order people see them. The first is none, for the photo as it came.
+pub fn cameras() -> [Camera; 8] {
+    [
+        Camera { id: "none", maker: "", name: "Original", note: "The photo as it came", frame: .None, mist: 0.0, vignette: 0.0, films: [0] }
+        Camera { id: "instamatic", maker: "Kodak", name: "Instamatic", note: "Family snapshots, soft corners", frame: .None, mist: 0.16, vignette: 0.34, films: [1, 2, 3, 4, 5] }
+        Camera { id: "trip", maker: "Olympus", name: "Trip 35", note: "Holidays in the sun", frame: .None, mist: 0.05, vignette: 0.24, films: [2, 1, 10, 6, 13] }
+        Camera { id: "fuji", maker: "Fuji", name: "Rangefinder", note: "Clean and even", frame: .None, mist: 0.0, vignette: 0.06, films: [9, 10, 11, 12] }
+        Camera { id: "contax", maker: "Contax", name: "T2", note: "Crisp, dark corners", frame: .None, mist: 0.0, vignette: 0.3, films: [3, 4, 7, 11, 8] }
+        Camera { id: "leica", maker: "Leica", name: "M", note: "The reporter's choice", frame: .None, mist: 0.03, vignette: 0.18, films: [5, 6, 3, 8, 13] }
+        Camera { id: "gr", maker: "Ricoh", name: "GR", note: "Quick, for the street", frame: .None, mist: 0.0, vignette: 0.28, films: [8, 13, 7, 10] }
+        Camera { id: "instant", maker: "Instant", name: "Camera", note: "A print in its white card", frame: .Instant, mist: 0.3, vignette: 0.32, films: [14, 15] }
+    ]
+}
+
+/// A camera's lens and a film's texture together. The grain is as measured.
+pub fn effects_of(camera: Camera, film: u32) -> Effects {
+    let all = films()
+    let loaded = all[film.to_u64()]
+    Effects { grain: if film == 0 { 0.0 } else { 0.5 }, grain_size: loaded.clump, halation: loaded.halation, mist: camera.mist, vignette: camera.vignette }
+}

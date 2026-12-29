@@ -1,4 +1,4 @@
-// Draws a photo through a filter: the sums of core/src/develop.blood, on the GPU.
+// Draws a photo on a film: the sums of core/src/develop.blood, on the GPU.
 import { SIDE } from './core.js';
 
 const VERTEX = `#version 300 es
@@ -32,11 +32,12 @@ void main() {
     c += root * root * vec3(2.6, 0.4, 0.05);
   }
   vec3 place = sqrt(sqrt(clamp(c / 4.4762653, 0.0, 1.0)));
-  vec3 v = texture(table, (place * ${SIDE - 1}.0 + 0.5) / ${SIDE}.0).rgb;
+  vec4 found = texture(table, (place * ${SIDE - 1}.0 + 0.5) / ${SIDE}.0);
+  vec3 v = found.rgb;
   if (rough > 0.0) {
     vec4 n = (texture(tile, (middle / cell + 0.5) / 512.0) * 255.0 - 128.0) / 36.0;
     vec3 own = mono ? n.rrr : n.r * 0.8 + n.gba * 0.6;
-    v += own * rough * 2.0 * sqrt(clamp(v * (1.0 - v), 0.0, 1.0));
+    v += own * rough * found.a;
   }
   color = vec4(clamp(v, 0.0, 1.0), 1.0);
 }`;
@@ -132,7 +133,7 @@ export class Film {
     gl.uniform1f(at.halation, effects.halation);
     gl.uniform1f(at.mist, effects.mist);
     gl.uniform1f(at.vignette, effects.vignette);
-    gl.uniform1f(at.rough, effects.grain * 0.075 * Math.min(cell, 1));
+    gl.uniform1f(at.rough, effects.grain * 2 * Math.min(cell, 1));
     gl.uniform1f(at.cell, cell);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

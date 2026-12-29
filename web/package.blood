@@ -8,5 +8,5 @@ Package {
         Dep { name: "silverhour", source: .Path { path: "../core" } }
         Dep { name: "image", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["filter_list", "bake_table", "grain_tile", "grain_cell", "glow_scale", "glow_map", "stamp_box", "stamp_mask", "develop_photo", "export_photo"] }
+    ffi: Ffi { symbols: ["camera_list", "bake_table", "grain_tile", "grain_cell", "glow_scale", "glow_map", "stamp_box", "stamp_mask", "develop_photo", "export_photo"] }
 }

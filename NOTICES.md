@@ -1,18 +1,15 @@
 # Notices
 
-The filters are original models written for Silverhour and tuned by eye. They contain no measured film data and no tables or presets from other projects. Each takes after a kind of camera and the film people remember from it:
+The films are Silverhour's own models, fitted to measurements the makers published on their data sheets. Two projects read those charts and turned them into numbers. Silverhour uses their numbers, changed by `films/fit.py`, and none of their code:
 
-| Filter | Camera | Film |
-| --- | --- | --- |
-| Marigold | Kodak Instamatic | Kodak Gold |
-| Celadon | Fuji rangefinders | Fujifilm Pro 400H |
-| Press | Ricoh GR | High-contrast black and white |
-| Chrome | Leica M | Kodak Kodachrome |
-| Sunporch | Instant cameras | Instant film |
+- [spectral_film_lut](https://github.com/JanLohse/spectral_film_lut) at `dd6b3ff`, Copyright (c) 2026 Jan Lohse, under the [MIT License](licenses/spectral_film_lut.txt): all films but the ones below, the colour papers, and the sensitivity of Tri-X.
+- [Fixer](https://github.com/AllastorV/Fixer) at `da3d978`, Copyright 2026 Alp Cavas, under the [Apache License 2.0](licenses/Fixer.txt): Ektachrome, HP5 Plus, the curve of Tri-X, and the black and white paper.
 
-Kodak, Fuji, Ricoh, Leica and other names belong to their owners. They say what a filter takes after and don't imply endorsement.
+They approximate how a film looks. No maker supplied, checked or endorses them. [How it works](docs/how-it-works.md) says which parts are set by eye.
 
-The camera pictures are illustrations without logos, not product photos. Marigold's is modelled in `art/kodak.py`. The others come from [OpenDazz](https://github.com/rayli09/open-dazz) (MIT, Copyright (c) 2026 Ray Li).
+Kodak, Fuji, Ilford, Olympus, Contax, Leica, Ricoh and the names of their cameras and films belong to their owners. They say what a look takes after and don't imply endorsement.
+
+The pictures of cameras and films are illustrations without logos, not product photos. The Kodak, Olympus and Contax cameras and all film rolls are modelled in `art/`, with labels of our own design. The other cameras come from [OpenDazz](https://github.com/rayli09/open-dazz) (MIT, Copyright (c) 2026 Ray Li).
 
 The sample photos show places in Europe. They are Wikimedia Commons featured pictures dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), taken from [wikimedia-commons-fp-set](https://github.com/waitblock/wikimedia-commons-fp-set), then cropped and made smaller:
 

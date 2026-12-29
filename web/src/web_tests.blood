@@ -9,9 +9,9 @@ fn grey(n: u64) -> Vec<u8> {
 const PLAIN: [f32; 14] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 /// Exports a grey photo of `n` pixels and returns the JPEG's length.
-fn try_send(filter: u32, tweaks: [f32], n: u64, w: u32, h: u32, frame: u32, mut out: [u8]) -> u32 {
+fn try_send(film: u32, tweaks: [f32], n: u64, w: u32, h: u32, frame: u32, mut out: [u8]) -> u32 {
     let pixels = grey(n)
-    send(filter, tweaks, mut pixels, w, h, 20261228, frame, mut out)
+    send(film, tweaks, mut pixels, w, h, 20261228, frame, mut out)
 }
 
 test "an export is a JPEG of the right size" {
@@ -33,7 +33,7 @@ test "bad calls are refused" {
     assert try_send(0, PLAIN, 4, 2, 2, 9, mut out) == 0
     let small: Vec<u8> = [0, 0]
     assert try_send(0, PLAIN, 4, 2, 2, 0, mut small) == 0
-    assert filter_list(mut small) == 0
+    assert camera_list(mut small) == 0
     let table: Vec<f32> = [0.0]
     assert bake_table(0, PLAIN, mut table) == BAD_SIZE
 }

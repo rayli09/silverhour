@@ -23,7 +23,7 @@ async function open(file, turns, most) {
 }
 
 const jobs = {
-  about: (core) => ({ filters: core.filters(), tile: core.grainTile() }),
+  about: (core) => ({ cameras: core.cameras(), tile: core.grainTile() }),
   async open(core, file, turns, sizes) {
     const out = [];
     for (const most of sizes) {
@@ -32,12 +32,12 @@ const jobs = {
     }
     return out;
   },
-  table: (core, filter, tweaks) => core.table(filter, tweaks),
+  table: (core, film, tweaks) => core.table(film, tweaks),
   stamp: (core, width, height, day) => core.stamp(width, height, day),
   cell: (core, width, height, size) => core.grainCell(width, height, size),
-  async export(core, file, turns, most, { filter, tweaks, day, frame }) {
+  async export(core, file, turns, most, { film, tweaks, day, frame }) {
     const { pixels, width, height } = await open(file, turns, most);
-    return core.export(filter, tweaks, pixels, width, height, day, frame);
+    return core.export(film, tweaks, pixels, width, height, day, frame);
   },
 };
 

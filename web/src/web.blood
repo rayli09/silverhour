@@ -1,11 +1,11 @@
-/// What the browser calls. Pixels are straight RGBA8, a filter is its place in `silverhour.filters()`,
+/// What the browser calls. Pixels are straight RGBA8, a film is its place in `silverhour.films()`,
 /// and `tweaks` holds the numbers in the order of `TWEAKS`.
 namespace silverhour_web
 
 const JPEG_QUALITY: u32 = 94
 
 const OK: i32 = 0
-const BAD_FILTER: i32 = 1
+const BAD_FILM: i32 = 1
 const BAD_SIZE: i32 = 2
 
 /// Strength, exposure, warmth, tint, contrast, highlights, shadows, saturation, fade; then grain, grain size, halation, mist, vignette.
@@ -33,28 +33,30 @@ fn give(bytes: [u8], mut out: [u8]) -> u32 {
     bytes.len().to_u32()
 }
 
-/// Lists the filters: a line each, with the id, name, camera, note, `mono` or `color`, the frame, and the five effects, split by tabs.
-@export("filter_list")
-pub fn filter_list(mut out: [u8]) -> u32 {
+/// Lists every film in every camera that takes it, a line each: the camera's place, the film's place, `mono` or `color`,
+/// and the five effects, split by tabs. A camera's first line is the film it comes with.
+@export("camera_list")
+pub fn camera_list(mut out: [u8]) -> u32 {
     let text = ""
-    let frames = silverhour.Frame.all()
-    for f in silverhour.filters() {
-        let fx = f.effects
-        let kind = if f.film.mono { "mono" } else { "color" }
-        let frame: u32 = 0
-        for i in 0..frames.len() { if frames[i] == f.frame { frame = i.to_u32() } }
-        text = "${text}${f.id}\t${f.name}\t${f.camera}\t${f.note}\t${kind}\t${frame}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
+    let place: u32 = 0
+    for camera in silverhour.cameras() {
+        for film in camera.films {
+            let fx = silverhour.effects_of(camera, film)
+            text = "${text}$place\t$film\t${if is_mono(film) { "mono" } else { "color" }}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
+        }
+        place += 1
     }
     give(std.bytes.of_str(text), mut out)
 }
 
+fn is_mono(film: u32) -> bool { match silverhour.stock_of(film) { .Some(stock) => stock.mono, .None => false } }
+
 /// Works out the colour table for the GPU: 33x33x33 RGBA, red fastest.
 @export("bake_table")
-pub fn bake_table(filter: u32, tweaks: [f32], mut out: [f32]) -> i32 {
-    let all = silverhour.filters()
-    if filter.to_u64() >= all.len() { return BAD_FILTER }
+pub fn bake_table(film: u32, tweaks: [f32], mut out: [f32]) -> i32 {
+    if film.to_u64() >= silverhour.films().len() { return BAD_FILM }
     if tweaks.len() != TWEAKS { return BAD_SIZE }
-    try { silverhour.bake(all[filter.to_u64()].film, colour_of(tweaks), mut out)?; OK } catch {
+    try { silverhour.bake(silverhour.stock_of(film), colour_of(tweaks), mut out)?; OK } catch {
         silverhour.DevelopError.WrongSize { .. } => BAD_SIZE
     }
 }
@@ -103,18 +105,17 @@ pub fn stamp_mask(width: u32, height: u32, day: u32, mut out: [u8]) -> i32 {
     OK
 }
 
-fn recipe_of(filter: u32, tweaks: [f32], day: u32) -> Option<silverhour.Recipe> {
-    let all = silverhour.filters()
-    if filter.to_u64() >= all.len() || tweaks.len() != TWEAKS { return .None }
+fn recipe_of(film: u32, tweaks: [f32], day: u32) -> Option<silverhour.Recipe> {
+    if film.to_u64() >= silverhour.films().len() || tweaks.len() != TWEAKS { return .None }
     let table: Vec<f32> = Vec.with_capacity<f32>(silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4)
     for _ in 0..silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4 { table.push(0.0) }
-    let film = all[filter.to_u64()].film
-    try { silverhour.bake(film, colour_of(tweaks), mut table)? } catch { silverhour.DevelopError.WrongSize { .. } => return .None }
-    .Some(silverhour.Recipe { table, effects: effects_of(tweaks), mono: film.mono, date: date_of(day) })
+    let stock = silverhour.stock_of(film)
+    try { silverhour.bake(stock, colour_of(tweaks), mut table)? } catch { silverhour.DevelopError.WrongSize { .. } => return .None }
+    .Some(silverhour.Recipe { table, effects: effects_of(tweaks), mono: is_mono(film), date: date_of(day) })
 }
 
-fn develop_in_place(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
-    let .Some(recipe) = recipe_of(filter, tweaks, day) else { return BAD_FILTER }
+fn develop_in_place(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
+    let .Some(recipe) = recipe_of(film, tweaks, day) else { return BAD_FILM }
     try { silverhour.develop(mut pixels, width.to_u64(), height.to_u64(), recipe)?; OK } catch {
         silverhour.DevelopError.WrongSize { .. } => BAD_SIZE
     }
@@ -122,13 +123,13 @@ fn develop_in_place(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, he
 
 /// Develops a photo in place, without a frame. The preview has to look like this.
 @export("develop_photo")
-pub fn develop_photo(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
-    develop_in_place(filter, tweaks, mut pixels, width, height, day)
+pub fn develop_photo(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
+    develop_in_place(film, tweaks, mut pixels, width, height, day)
 }
 
-fn send(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
+fn send(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
     let frames = silverhour.Frame.all()
-    if frame.to_u64() >= frames.len() || develop_in_place(filter, tweaks, mut pixels, width, height, day) != OK { return 0 }
+    if frame.to_u64() >= frames.len() || develop_in_place(film, tweaks, mut pixels, width, height, day) != OK { return 0 }
     let done = silverhour.mount(silverhour.Picture { pixels: pixels.to_vec(), width: width.to_u64(), height: height.to_u64() }, frames[frame.to_u64()])
     let jpeg: Vec<u8> = try { image.jpeg_encode(image.Image { w: done.width.to_u32(), h: done.height.to_u32(), pixels: done.pixels }, JPEG_QUALITY)? } catch {
         image.Error.Malformed => return 0
@@ -141,6 +142,6 @@ fn send(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, d
 /// Develops and frames a photo, writes it to `out` as a JPEG, and returns its length, or 0 when it could not.
 /// `day` is `yyyymmdd`, or 0 for no date.
 @export("export_photo")
-pub fn export_photo(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
-    send(filter, tweaks, mut pixels, width, height, day, frame, mut out)
+pub fn export_photo(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
+    send(film, tweaks, mut pixels, width, height, day, frame, mut out)
 }

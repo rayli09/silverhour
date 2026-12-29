@@ -81,20 +81,22 @@ try {
     ['#f00', '#0f0', '#00f', '#ff0', '#0ff', '#f0f', '#000'].forEach((v, i) => { c.fillStyle = v; c.fillRect(300 + i * 30, 300, 30, 30); });
     const pixels = new Uint8Array(c.getImageData(0, 0, w, h).data.buffer), photo = { pixels, width: w, height: h, glow: core.glow(pixels, w, h) };
     const film = new Film(document.createElement('canvas'), core.grainTile()), stamp = core.stamp(w, h, 20261228);
-    for (const [i, filter] of core.filters().entries()) {
-      const tweaks = { ...defaults(filter), exposure: .4, warmth: -.2, saturation: .2, ...(i === 4 ? { vignette: -1, grain: 1, mist: 1 } : {}) };
+    // Every film once, in the first camera that takes it.
+    const films = new Map(core.cameras().flat().reverse().map((one) => [one.film, one]));
+    for (const [i, one] of [...films].sort(([a], [b]) => a - b)) {
+      const tweaks = { ...defaults(one), exposure: .4, warmth: -.2, saturation: .2, ...(i === 4 ? { vignette: -1, grain: 1, mist: 1 } : {}) };
       const want = core.develop(i, tweaks, pixels, w, h, 20261228), got = new Uint8Array(w * h * 4);
       film.setPhoto(photo);
       film.setTable(core.table(i, tweaks));
       film.setStamp(stamp);
-      film.draw(tweaks, filter.mono, core.grainCell(w, h, tweaks.grainSize));
+      film.draw(tweaks, one.mono, core.grainCell(w, h, tweaks.grainSize));
       film.gl.readPixels(0, 0, w, h, film.gl.RGBA, film.gl.UNSIGNED_BYTE, got);
       let sum = 0, most = 0;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) {
         const gap = Math.abs(want[(y * w + x) * 4 + k] - got[((h - 1 - y) * w + x) * 4 + k]);
         sum += gap; most = Math.max(most, gap);
       }
-      out.push({ id: filter.id, mean: +(sum / (w * h * 3)).toFixed(3), most });
+      out.push({ id: i, mean: +(sum / (w * h * 3)).toFixed(3), most });
     }
     return out;
   });
@@ -108,15 +110,15 @@ try {
   await page.setInputFiles('#file', [await scene(page, 'dusk.png', 1800, 1200), await scene(page, 'tall.png', 600, 900)]);
   await page.waitForSelector('.shot:nth-child(2)');
   await settled(page);
-  assert.equal(await page.getAttribute('[data-filter=marigold]', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('[data-camera=instamatic]', 'aria-pressed'), 'true');
   const first = await look(page);
   if (shots) await page.screenshot({ path: join(shots, 'desktop.png') });
 
-  // Filters, the original, tweaks and undo.
-  await page.click('[data-filter=press]');
+  // Cameras, the original, tweaks and undo.
+  await page.click('[data-camera=gr]');
   await settled(page);
   const press = await look(page);
-  assert.ok(Math.max(...press) - Math.min(...press) <= 2, `Press has colour: ${press}`);
+  assert.ok(Math.max(...press) - Math.min(...press) <= 2, `Tri-X has colour: ${press}`);
   assert.ok(!(await page.isVisible('#s-contrast')), 'the fine controls start closed');
   await page.locator('#s-exposure').fill('1');
   await settled(page);
@@ -138,7 +140,7 @@ try {
   await settled(page);
   assert.equal(await page.inputValue('#s-contrast'), '0');
 
-  // Start over takes back everything but the filter.
+  // Start over takes back everything but the camera and film.
   await page.locator('#s-warmth').fill('0.5');
   await page.click('[data-frame="1"]');
   await page.click('#reset');
@@ -147,12 +149,21 @@ try {
   assert.ok(!(await page.isVisible('#reset')));
 
   // The instant camera brings its white card, and takes it away again.
-  await page.click('[data-filter=sunporch]');
+  await page.click('[data-camera=instant]');
   assert.equal(await page.getAttribute('[data-frame="3"]', 'aria-pressed'), 'true');
-  await page.click('[data-filter=press]');
+  await page.click('[data-camera=gr]');
   assert.equal(await page.getAttribute('[data-frame="0"]', 'aria-pressed'), 'true');
   await settled(page);
-  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.filter img')].filter((i) => i.naturalWidth).length), 5);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.camera img')].filter((i) => i.naturalWidth).length), 7);
+
+  // A camera takes several films. Another one changes the photo, and Tri-X is still in the camera after undoing.
+  assert.equal(await page.locator('.film').count(), 4);
+  await page.click('[data-film=vision-500t]');
+  await settled(page);
+  assert.ok(Math.max(...await look(page)) - Math.min(...await look(page)) > 5);
+  await page.click('#undo');
+  await settled(page);
+  assert.deepEqual(await look(page), press);
 
   // Holding compare shows the photo as it came.
   await page.hover('#compare');
@@ -166,9 +177,9 @@ try {
   assert.deepEqual(await look(page), press);
 
   // The keyboard does the same, and leaves typing alone.
-  const pressed = (id) => page.getAttribute(`[data-filter=${id}]`, 'aria-pressed');
+  const pressed = (id) => page.getAttribute(`[data-camera=${id}]`, 'aria-pressed');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await pressed('chrome'), 'true');
+  assert.equal(await pressed('instant'), 'true');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.down(' ');
   await settled(page);
@@ -202,31 +213,36 @@ try {
   // Each photo keeps its own edit, and exports with it.
   await page.click('.shot:nth-child(2) button');
   await settled(page);
-  assert.equal(await page.getAttribute('[data-filter=marigold]', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('[data-camera=instamatic]', 'aria-pressed'), 'true');
   await page.click('#turn');
   await page.click('[data-frame="3"]');
   await page.click('.date .check');
   await settled(page);
   await page.click('#export');
-  assert.deepEqual(await download(page), { name: 'tall-marigold.jpg', size: [978, 783] });
+  assert.deepEqual(await download(page), { name: 'tall-gold-200.jpg', size: [978, 783] });
   await page.click('.shot:nth-child(1) button');
   await settled(page);
   await page.click('#export');
   await page.click('.size:last-of-type');
-  assert.deepEqual(await download(page), { name: 'dusk-press.jpg', size: [1600, 1067] });
+  assert.deepEqual(await download(page), { name: 'dusk-tri-x-400.jpg', size: [1600, 1067] });
   await page.hover('.shot:nth-child(1)');
   await page.click('.shot:nth-child(1) .remove');
   await settled(page);
   assert.equal(await page.locator('.shot').count(), 0);
 
   const phone = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  // A sample opens with one tap, in its own filter.
+  // A sample opens with one tap, in its own camera.
   await phone.waitForFunction(() => document.querySelectorAll('.sample[data-hung]').length === 6);
   await phone.tap('[data-sample=rome]');
   await phone.waitForSelector('body[data-view=edit]');
   await settled(phone);
   if (shots) await phone.screenshot({ path: join(shots, 'phone.png') });
-  assert.equal(await phone.getAttribute('[data-filter=press]', 'aria-pressed'), 'true');
+  assert.equal(await phone.getAttribute('[data-camera=gr]', 'aria-pressed'), 'true');
+  await phone.tap('#tabs [data-tab=film]');
+  await phone.tap('[data-film=hp5-plus]');
+  await settled(phone);
+  assert.equal(await phone.getAttribute('[data-film=hp5-plus]', 'aria-pressed'), 'true');
+  if (shots) await phone.screenshot({ path: join(shots, 'phone-film.png') });
   await phone.tap('#tabs [data-tab=adjust]');
   assert.ok(await phone.isVisible('#s-exposure'));
   assert.ok(!(await phone.isVisible('.choices')));

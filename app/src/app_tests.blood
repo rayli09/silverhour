@@ -36,7 +36,7 @@ test "a slider drag undoes as one step" {
     let _ = act(mut s, .Undo, "")
     assert s.edit().tweaks[1] == 50
     let _ = act(mut s, .Undo, "")
-    assert s.edit() == silverhour_app.Edit.fresh(1)
+    assert s.edit() == silverhour_app.Edit.fresh(1, 1)
     let _ = act(mut s, .Redo, "")
     assert s.edit().tweaks[1] == 50
 }
@@ -49,11 +49,12 @@ test "a slider catches at its starting value" {
     assert s.edit().tweaks[1] == -5
 }
 
-test "a new filter brings its effects and frame, and keeps what a person set" {
+test "a new camera brings its lens, film and frame, and keeps what a person set" {
     let s = with_photo()
     let _ = act(mut s, .Slide(9), "0.9")
-    let _ = act(mut s, .Pick(5), "")
-    let own = silverhour_app.tweaks_of(5)
+    let _ = act(mut s, .Pick(7), "")
+    let own = silverhour_app.tweaks_of(7, 14)
+    assert s.edit().film == 14
     assert s.edit().tweaks[9] == 90
     assert s.edit().tweaks[12] == own[12]
     assert s.edit().frame == 3
@@ -61,7 +62,7 @@ test "a new filter brings its effects and frame, and keeps what a person set" {
     let _ = act(mut s, .Pick(2), "")
     assert s.edit().frame == 1
     let _ = act(mut s, .StartOver, "")
-    assert s.edit() == silverhour_app.Edit.fresh(2)
+    assert s.edit() == silverhour_app.Edit.fresh(2, 2)
 }
 
 test "typed values are read as percentages and kept in range" {
@@ -89,9 +90,9 @@ test "values read as people expect" {
 test "removing photos keeps the right one open" {
     let s = with_photo()
     let _ = hear(mut s, "opened", "2\n900\n600\n900\n600\n20200101\n0\n\nb.png")
-    let _ = hear(mut s, "opened", "3\n900\n600\n900\n600\n20200101\n0\n3\nc.png")
+    let _ = hear(mut s, "opened", "3\n900\n600\n900\n600\n20200101\n0\n3 12\nc.png")
     assert s.at == 0
-    assert s.photos[2].edit.filter == 3
+    assert s.photos[2].edit.film == 12
     let _ = act(mut s, .Open(2), "")
     let _ = act(mut s, .Remove(1), "")
     assert s.photos[s.at].id == 2
@@ -106,21 +107,21 @@ test "removing photos keeps the right one open" {
 
 test "a picture is asked for once" {
     let s = with_photo()
-    assert act(mut s, .Pick(3), "").contains("draw\n1 0 0 3 0 0 100 ")
+    assert act(mut s, .Pick(3), "").contains("draw\n1 0 0 3 9 0 0 100 ")
     assert !act(mut s, .Pick(3), "").contains("draw")
     assert !act(mut s, .Tab(1), "").contains("draw")
 }
 
-test "sizes to save at follow the turn, and names the filter" {
+test "sizes to save at follow the turn, and names the film" {
     let s = with_photo()
     let _ = act(mut s, .Turn, "")
     let sizes = silverhour_app.outputs(s.photos[0])
     assert sizes.len() == 3
     assert sizes[1].size.width == 2250
     assert sizes[1].size.height == 3000
-    assert silverhour_app.save_name(s.photos[0]) == "sea.side-marigold.jpg"
+    assert silverhour_app.save_name(s.photos[0]) == "sea.side-gold-200.jpg"
     let _ = act(mut s, .SaveSize(2), "")
-    assert act(mut s, .Save, "").contains("save\n1600\n1 1 0 1 0 0 100 ")
+    assert act(mut s, .Save, "").contains("save\n1600\n1 1 0 1 1 0 0 100 ")
     assert s.busy
     // A second press waits for the first.
     assert !act(mut s, .Save, "").contains("save\n")
@@ -135,4 +136,18 @@ test "the date stamp uses the photo's day until another is typed" {
     assert s.edit().day == 0
     let _ = act(mut s, .Dated, "")
     assert s.edit().day == 20010203
+}
+
+test "a camera takes its own films, and a new film changes only what belongs to it" {
+    let s = with_photo()
+    let _ = act(mut s, .Slide(1), "0.5")
+    let _ = act(mut s, .Load(5), "")
+    assert s.edit().camera == 1 && s.edit().film == 5
+    assert s.edit().tweaks[1] == 50
+    assert s.edit().tweaks[13] == silverhour_app.tweaks_of(1, 1)[13]
+    // Picking up the same camera leaves its film in.
+    let _ = act(mut s, .Pick(1), "")
+    assert s.edit().film == 5
+    let _ = act(mut s, .Pick(0), "")
+    assert s.edit().film == 0
 }

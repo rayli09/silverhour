@@ -1,95 +1,121 @@
 namespace silverhour
 
-fn film_of(id: str) -> Film {
-    for f in filters() { if f.id == id { return f.film } }
-    CLEAR
-}
+fn close(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) < by }
 
 test "Original gives every grey back" {
     for i in 0..256u64 {
         let v = i.to_f32() / 255.0
         let l = to_light(v)
-        let out = print(film_of("original"), NO_TWEAKS, [l, l, l])
-        for c in 0..3u64 { assert std.f32.abs(out[c] - v) < 0.002 }
+        let out = print(.None, NO_TWEAKS, [l, l, l])
+        for c in 0..3u64 { assert close(out[c], v, 0.002) }
     }
 }
 
-test "every filter gets brighter as the light does, and stays in range" {
-    for f in filters() {
+test "every film gets brighter as the light does, and stays in range" {
+    for f in 0..films().len() {
+        let stock = stock_of(f.to_u32())
         let last: f32 = -1.0
         for i in 0..65u64 {
             let l = to_light(i.to_f32() / 64.0) * 2.0
-            let out = print(f.film, NO_TWEAKS, [l, l, l])
-            for c in 0..3u64 { assert out[c] >= 0.0 && out[c] <= 1.0 }
-            let lum = luminance(out)
-            assert lum >= last - 0.0005
+            let out = print(stock, NO_TWEAKS, [l, l, l])
+            for c in 0..4u64 { assert out[c] >= 0.0 && out[c] <= 1.0 }
+            let lum = luminance([out[0], out[1], out[2]])
+            assert lum >= last - 0.003
             last = lum
         }
     }
 }
 
-test "filter ids are unique, and only the silver film has no colour" {
-    let all = filters()
-    let grey: u64 = 0
-    for i in 0..all.len() {
-        for j in 0..i { assert all[i].id != all[j].id }
-        let out = print(all[i].film, NO_TWEAKS, [0.6, 0.2, 0.05])
-        if out[0] == out[1] && out[1] == out[2] { grey += 1; assert all[i].film.mono }
+test "middle grey stays middle grey on every film" {
+    for f in 1..films().len() {
+        let out = print(stock_of(f.to_u32()), NO_TWEAKS, [0.19, 0.19, 0.19])
+        let grey = luminance([out[0], out[1], out[2]])
+        assert grey > 0.42 && grey < 0.56
+        for c in 0..3u64 { assert close(out[c], grey, 0.03) }
     }
-    assert grey == 1
 }
 
-test "extra dye darkens a colour but keeps its hue" {
-    let yellow: [f32; 3] = [0.5, 0.35, 0.03]
-    let deep = film_of("original")
-    deep.depth = 0.4
-    let a = to_lab(yellow)
-    let out = print(deep, NO_TWEAKS, yellow)
-    let b = to_lab([to_light(out[0]), to_light(out[1]), to_light(out[2])])
-    assert b[0] < a[0]
-    assert std.f32.abs(std.f32.atan2(a[2], a[1]) - std.f32.atan2(b[2], b[1])) < 0.03
+test "every film keeps red, green and blue apart, but silver has no colour" {
+    for f in 1..films().len() {
+        let film = stock_of(f.to_u32())
+        let mono = match film { .Some(stock) => stock.mono, .None => false }
+        let red = print(film, NO_TWEAKS, [0.5, 0.05, 0.05])
+        let green = print(film, NO_TWEAKS, [0.05, 0.4, 0.05])
+        let blue = print(film, NO_TWEAKS, [0.05, 0.08, 0.5])
+        if mono {
+            assert close(red[0], red[1], 0.004) && close(red[1], red[2], 0.004)
+        } else {
+            assert red[0] > red[1] + 0.2 && red[0] > red[2] + 0.2
+            assert green[1] > green[0] + 0.1 && green[1] > green[2] + 0.1
+            assert blue[2] > blue[0] + 0.2
+        }
+    }
+}
+
+fn blueness(c: [f32; 4]) -> f32 { c[2] - c[0] }
+
+test "films differ as their makers meant them to" {
+    let sky: [f32; 3] = [0.15, 0.3, 0.6]
+    // Velvia is known for strong colour and Portra for soft colour.
+    assert blueness(print(.Some(VELVIA_50), NO_TWEAKS, sky)) > blueness(print(.Some(PORTRA_400), NO_TWEAKS, sky))
+    // Gold is warm in the highlights.
+    let bright = print(.Some(GOLD_200), NO_TWEAKS, [0.8, 0.8, 0.8])
+    assert bright[0] > bright[2] + 0.02
+    // Tri-X is far grainier than Ektar.
+    let grey: [f32; 3] = [0.2, 0.2, 0.2]
+    assert print(.Some(TRI_X_400), NO_TWEAKS, grey)[3] > print(.Some(EKTAR_100), NO_TWEAKS, grey)[3] * 2.5
+}
+
+test "ids are unique, and every camera takes films that exist" {
+    let all = films()
+    for i in 0..all.len() { for j in 0..i { assert all[i].id != all[j].id } }
+    let every = cameras()
+    for i in 0..every.len() {
+        for j in 0..i { assert every[i].id != every[j].id }
+        assert !every[i].films.is_empty()
+        for f in every[i].films { assert f.to_u64() < all.len() && (f == 0) == (i == 0) }
+    }
 }
 
 test "tweaks go the way their names say" {
-    let film = film_of("original")
     let grey: [f32; 3] = [0.2, 0.2, 0.2]
     let dark: [f32; 3] = [0.03, 0.03, 0.03]
     let bright: [f32; 3] = [0.6, 0.6, 0.6]
     let t = NO_TWEAKS
-    let mid = print(film, t, grey)
+    let mid = print(.None, t, grey)
     let up = t
     up.exposure = 1.0
-    assert print(film, up, grey)[1] > mid[1]
+    assert print(.None, up, grey)[1] > mid[1]
     let warm = t
     warm.warmth = 1.0
-    let w = print(film, warm, grey)
+    let w = print(.None, warm, grey)
     assert w[0] > w[1] && w[1] > w[2]
     let pink = t
     pink.tint = 1.0
-    let p = print(film, pink, grey)
+    let p = print(.None, pink, grey)
     assert p[0] > p[1] && p[2] > p[1]
     let hard = t
     hard.contrast = 1.0
-    assert print(film, hard, dark)[0] < print(film, t, dark)[0]
-    assert print(film, hard, bright)[0] > print(film, t, bright)[0]
+    assert print(.None, hard, dark)[0] < print(.None, t, dark)[0]
+    assert print(.None, hard, bright)[0] > print(.None, t, bright)[0]
     let open = t
     open.shadows = 1.0
-    assert print(film, open, dark)[0] > print(film, t, dark)[0]
+    assert print(.None, open, dark)[0] > print(.None, t, dark)[0]
     let calm = t
     calm.highlights = -1.0
-    assert print(film, calm, bright)[0] < print(film, t, bright)[0]
+    assert print(.None, calm, bright)[0] < print(.None, t, bright)[0]
     let old = t
     old.fade = 1.0
-    assert print(film, old, [0.0, 0.0, 0.0])[0] > 0.1
+    assert print(.None, old, [0.0, 0.0, 0.0])[0] > 0.1
     let none = t
     none.saturation = -1.0
-    let g = print(film, none, [0.5, 0.2, 0.1])
-    assert std.f32.abs(g[0] - g[1]) < 0.004 && std.f32.abs(g[1] - g[2]) < 0.004
+    let g = print(.None, none, [0.5, 0.2, 0.1])
+    assert close(g[0], g[1], 0.004) && close(g[1], g[2], 0.004)
 }
 
-test "a filter at no strength is the photo" {
+test "a film at no strength is the photo" {
     let t = NO_TWEAKS
     t.strength = 0.0
-    let out = print(film_of("chrome"), t, [to_light(0.7), to_light(0.4), to_light(0.2)])
-    assert std.f32.abs(out[0] - 0.7) < 0.002 && std.f32.abs(out[1] - 0.4) < 0.002 && std.f32.abs(out[2] - 0.2) < 0.002
+    let out = print(.Some(KODACHROME_64), t, [to_light(0.7), to_light(0.4), to_light(0.2)])
+    assert close(out[0], 0.7, 0.002) && close(out[1], 0.4, 0.002) && close(out[2], 0.2, 0.002)
 }

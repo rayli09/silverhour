@@ -1,7 +1,7 @@
 /// What every click, key and answer from the page's script does to the state.
 namespace silverhour_app
 
-/// What a person did. Filters, frames, tabs and sizes are named by their place, tweaks by theirs in an edit.
+/// What a person did. Cameras, films, frames, tabs and sizes are named by their place, tweaks by theirs in an edit.
 @derive(Copy, Eq, Show)
 pub enum Msg {
     AddPhotos
@@ -9,6 +9,7 @@ pub enum Msg {
     Undo
     Redo
     Pick(u32)
+    Load(u32)
     Slide(u32)
     SlideHold
     TypeStart
@@ -48,7 +49,7 @@ const TIMERS: u32 = 100
 const SCRIPT: str = "view"
 
 pub fn tab_name(tab: u32) -> str {
-    match tab { 1 => "adjust", 2 => "frame", _ => "filters" }
+    match tab { 1 => "film", 2 => "adjust", 3 => "frame", _ => "camera" }
 }
 
 /// Runs once, when the app starts.
@@ -77,7 +78,11 @@ fn tweak(mut s: State, at: u64, value: i32, run: u32) {
     change(mut s, next, run)
 }
 
-fn pick(mut s: State, filter: u32) { change(mut s, s.edit().through(filter), 0) }
+/// Picks up a camera, with the film it comes with.
+fn pick(mut s: State, camera: u32) { if camera != s.edit().camera { change(mut s, s.edit().through(camera, loaded(camera)), 0) } }
+
+/// Puts a film in the camera.
+fn load(mut s: State, film: u32) { let e = s.edit(); change(mut s, e.through(e.camera, film), 0) }
 
 fn turn(mut s: State) {
     let next = s.edit()
@@ -90,6 +95,7 @@ fn open(mut s: State, mut c: web.Cmds<Msg>, at: u64) {
     s.near = false
     s.draft = .None
     reveal(mut c, "#shot-${s.photos[at].id}")
+    reveal(mut c, "#cameras [data-camera=${silverhour.cameras()[s.photos[at].edit.camera.to_u64()].id}]")
 }
 
 /// Scrolls just enough to show an element.
@@ -120,19 +126,19 @@ fn ask_save(mut s: State, mut c: web.Cmds<Msg>) {
     send(mut c, "dialog", "open")
 }
 
-/// One edit for the script: photo, turns, whether it is the original, filter, day, frame, then the tweaks.
+/// One edit for the script: photo, turns, whether it is the original, camera, film, day, frame, then the tweaks.
 fn line_of(photo: Photo, plain: bool) -> str {
-    let e = if plain { Edit { turns: photo.edit.turns, ..Edit.fresh(0) } } else { photo.edit }
-    let line = "${photo.id} ${e.turns} ${if plain { 1u32 } else { 0u32 }} ${e.filter} ${e.day} ${e.frame}"
+    let e = if plain { Edit { turns: photo.edit.turns, ..Edit.fresh(0, 0) } } else { photo.edit }
+    let line = "${photo.id} ${e.turns} ${if plain { 1u32 } else { 0u32 }} ${e.camera} ${e.film} ${e.day} ${e.frame}"
     for t in e.tweaks { line = "$line $t" }
     line
 }
 
-/// The file's name without its ending, then the filter.
+/// The file's name without its ending, then the film.
 pub fn save_name(photo: Photo) -> str {
     let end: u64 = photo.name.len()
     for i in 0..photo.name.len() { if photo.name.byte(i) == '.' && i > 0 { end = i } }
-    "${photo.name[0u64..end]}-${silverhour.filters()[photo.edit.filter.to_u64()].id}.jpg"
+    "${photo.name[0u64..end]}-${silverhour.films()[photo.edit.film.to_u64()].id}.jpg"
 }
 
 fn save(mut s: State, mut c: web.Cmds<Msg>) {
@@ -178,14 +184,15 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
         .Turn => turn(mut s),
         .Undo => if !s.is_empty() { s.photos[s.at].undo() },
         .Redo => if !s.is_empty() { s.photos[s.at].redo() },
-        .Pick(filter) => pick(mut s, filter),
+        .Pick(camera) => pick(mut s, camera),
+        .Load(film) => load(mut s, film),
         .SlideHold => { s.runs += 1; return false }
         .Slide(tweak_at) => {
             let at = tweak_at.to_u64()
             let value = rounded((std.num.parse_f64(ev.value) ?? 0.0) * 100.0)
             let (low, high) = range_of(at)
             // A small catch at the starting value makes it easy to come back to.
-            let home = tweaks_of(s.edit().filter)[at].to_i32()
+            let home = own_tweaks(s)[at].to_i32()
             let near = std.i32.abs(value - home) * 1000 < (high - low) * 12
             tweak(mut s, at, if near { home } else { value }, s.runs * 16 + tweak_at + 1)
         }
@@ -213,13 +220,13 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
                 change(mut s, next, 0)
             }
         }
-        .StartOver => { let e = s.edit(); change(mut s, Edit { turns: e.turns, ..Edit.fresh(e.filter) }, 0) }
+        .StartOver => { let e = s.edit(); change(mut s, Edit { turns: e.turns, ..Edit.fresh(e.camera, e.film) }, 0) }
         .Open(id) => match s.find(id) { .Some(at) => open(mut s, mut c, at), .None => () },
         .Remove(id) => remove(mut s, mut c, id),
         .Try(i) => {
             let one = samples()[i.to_u64()]
             s.trying = .Some(i)
-            send(mut c, "sample", "${one.id}\n${one.filter}\n${one.taken}\n${one.place}")
+            send(mut c, "sample", "${one.id}\n${one.camera} ${one.film}\n${one.taken}\n${one.place}")
         }
         .CompareStart => {
             let p = web.PointerEvent.parse(ev.value)
@@ -295,6 +302,7 @@ fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) ->
         return true
     }
     if typing || command || key.mods & web.MOD_ALT != 0 { return false }
+    if name == "f" { next_film(mut s); return true }
     if name == "r" { turn(mut s); return true }
     if name == "z" { closer(mut s, 0.5, 0.5); return true }
     if tag == "input" { return false }
@@ -303,12 +311,12 @@ fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) ->
         compare(mut s, true)
         return true
     }
-    let count = silverhour.filters().len().to_u32()
-    let filter = s.edit().filter
+    let count = silverhour.cameras().len().to_u32()
+    let camera = s.edit().camera
     let shots = s.photos.len()
     match name {
-        "arrowdown" => step_filter(mut s, mut c, (filter + 1) % count),
-        "arrowup" => step_filter(mut s, mut c, (filter + count - 1) % count),
+        "arrowdown" => step(mut s, mut c, (camera + 1) % count),
+        "arrowup" => step(mut s, mut c, (camera + count - 1) % count),
         "arrowright" => { if shots < 2 { return false }; open(mut s, mut c, (s.at + 1) % shots) }
         "arrowleft" => { if shots < 2 { return false }; open(mut s, mut c, (s.at + shots - 1) % shots) }
         _ => return false,
@@ -316,10 +324,24 @@ fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) ->
     true
 }
 
-fn step_filter(mut s: State, mut c: web.Cmds<Msg>, filter: u32) {
+fn step(mut s: State, mut c: web.Cmds<Msg>, camera: u32) {
     c.prevent_default()
-    pick(mut s, filter)
-    reveal(mut c, "[data-filter=${silverhour.filters()[filter.to_u64()].id}]")
+    pick(mut s, camera)
+    reveal(mut c, "[data-camera=${silverhour.cameras()[camera.to_u64()].id}]")
+}
+
+/// Puts the next film in the camera.
+fn next_film(mut s: State) {
+    let e = s.edit()
+    let rack = silverhour.cameras()[e.camera.to_u64()].films
+    for i in 0..rack.len() { if rack[i] == e.film { load(mut s, rack[(i + 1) % rack.len()]); return } }
+}
+
+fn own_tweaks(s: State) -> [i16; 14] { tweaks_of(s.edit().camera, s.edit().film) }
+
+fn takes(camera: u32, film: u32) -> bool {
+    for f in silverhour.cameras()[camera.to_u64()].films { if f == film { return true } }
+    false
 }
 
 /// A number from a list the script sent, or 0.
@@ -329,14 +351,17 @@ fn number(parts: Vec<str>, i: u64) -> u32 { if i < parts.len() { (std.num.parse_
 fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
     let parts = port.data.split("\n")
     match port.event {
-        // A photo was opened: id, preview size, full size, day, 1 for the first of its batch, its filter or nothing, name.
+        // A photo was opened: id, preview size, full size, day, 1 for the first of its batch, its camera and film or nothing, name.
         "opened" => {
             if parts.len() < 9 { return }
-            let given = std.num.parse_u64(parts[7]) catch { std.Malformed { .. } => 6, std.Overflow { .. } => 6 }
-            let filter = if given < 6 { given.to_u32() } else { s.edit().filter }
+            let given = parts[7].split(" ")
+            let camera = number(given, 0)
+            let edit = if given.len() == 2 && camera.to_u64() < silverhour.cameras().len() && takes(camera, number(given, 1)) {
+                Edit.fresh(camera, number(given, 1))
+            } else { Edit.fresh(s.edit().camera, s.edit().film) }
             s.photos.push(Photo {
                 id: number(parts, 0), name: parts[8].clone(), preview: Size { width: number(parts, 1), height: number(parts, 2) },
-                full: Size { width: number(parts, 3), height: number(parts, 4) }, taken: number(parts, 5), edit: Edit.fresh(filter),
+                full: Size { width: number(parts, 3), height: number(parts, 4) }, taken: number(parts, 5), edit,
                 past: [], future: [], run: 0
             })
             if parts[6] == "1" { open(mut s, mut c, s.photos.len() - 1) }
@@ -346,7 +371,7 @@ fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
         "shown" => s.shown = .Some(Shown { id: number(parts, 0), turns: number(parts, 1), plain: number(parts, 2) == 1 }),
         "home" => {
             let at = number(parts, 0).to_u64()
-            if at < TWEAKS { tweak(mut s, at, tweaks_of(s.edit().filter)[at].to_i32(), 0) }
+            if at < TWEAKS { tweak(mut s, at, own_tweaks(s)[at].to_i32(), 0) }
         }
         "developing" => s.save_note = "Developing ${number(parts, 0)} of ${number(parts, 1)}",
         "saved" => {

@@ -30,18 +30,29 @@ h1 { font-size: 15px; font-weight: 560; letter-spacing: -.01em; display: flex; a
 .quiet { height: 34px; padding: 0 14px; border-radius: var(--round); color: var(--soft); }
 .quiet:hover { background: var(--raised); color: var(--ink); }
 
-main { display: grid; min-height: 0; grid-template: "filters stage panel" minmax(0, 1fr) "filters foot panel" auto / 244px minmax(0, 1fr) 312px; }
-#filters { grid-area: filters; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px 16px 24px; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
-.filter { position: relative; display: grid; grid-template: "camera look" 92px "words words" auto / minmax(0, 1fr) 92px; width: 100%; text-align: left; border-radius: 12px; background: #1f1f1f; margin-bottom: 10px; overflow: hidden; transition: background .12s; }
-.filter img { grid-area: camera; place-self: center; width: 104px; height: 84px; object-fit: contain; }
-.filter canvas { grid-area: look; display: block; width: 92px; height: 92px; }
-.filter span { grid-area: words; color: var(--soft); font-size: 12px; padding: 8px 12px 10px; }
-.filter strong { display: block; font-size: 13px; font-weight: 560; color: var(--ink); }
-.filter:hover { background: #282828; }
-.filter[aria-pressed=true] { background: #2c2c2c; box-shadow: 0 0 0 2px var(--ink); }
-.filter:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
-.filter[data-filter=original] { grid-template: "words look" 56px / minmax(0, 1fr) 56px; align-items: center; }
-.filter[data-filter=original] canvas { width: 56px; height: 56px; }
+main { display: grid; min-height: 0; grid-template: "shelf stage panel" minmax(0, 1fr) "shelf foot panel" auto / 284px minmax(0, 1fr) 312px; }
+#shelf { grid-area: shelf; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px 16px 24px; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+#shelf h2 { font-size: 15px; font-weight: 520; margin-bottom: 10px; }
+#cameras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#cameras h2 { grid-column: 1 / -1; margin-bottom: 2px; }
+#shelf button { border-radius: 12px; background: #1f1f1f; overflow: hidden; transition: background .12s; }
+#shelf button:hover { background: #282828; }
+#shelf [aria-pressed=true] { background: #2c2c2c; box-shadow: 0 0 0 2px var(--ink); }
+#shelf button:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
+.camera { display: grid; grid-template-rows: 68px auto; }
+.camera img { place-self: center; width: 92px; height: 58px; object-fit: contain; }
+.camera canvas { display: block; width: 100%; height: 68px; object-fit: cover; }
+.camera span { padding: 4px 4px 8px; font-size: 12px; line-height: 1.3; white-space: nowrap; }
+.camera small { font-size: inherit; color: var(--soft); }
+.camera strong { font-weight: 560; }
+#films { margin-top: 20px; display: grid; gap: 8px; }
+#films h2 { margin-bottom: 2px; }
+#films p { color: var(--soft); }
+.film { display: grid; grid-template-columns: 52px minmax(0, 1fr) 60px; align-items: center; gap: 8px; text-align: left; }
+.film img { width: 46px; height: 48px; object-fit: contain; margin-left: 7px; }
+.film span { color: var(--soft); font-size: 12px; line-height: 1.35; padding: 6px 0; }
+.film strong { display: block; font-size: 13px; font-weight: 560; color: var(--ink); }
+.film canvas { display: block; width: 60px; height: 60px; }
 
 #stage { grid-area: stage; position: relative; overflow: hidden; touch-action: none; }
 #card { position: absolute; left: 0; top: 0; transform-origin: 0 0; cursor: zoom-in; }
@@ -67,7 +78,7 @@ main { display: grid; min-height: 0; grid-template: "filters stage panel" minmax
 .sample strong { font-weight: 560; display: block; }
 .sample span { color: var(--soft); }
 [data-view=empty] #empty { display: block; }
-[data-view=empty] :is(#filters, #panel, #foot, #card, .tools, #export, #tabs, #compare) { display: none; }
+[data-view=empty] :is(#shelf, #panel, #foot, #card, .tools, #export, #tabs, #compare) { display: none; }
 [data-view=empty] main { grid-template: "stage" minmax(0, 1fr) / minmax(0, 1fr); }
 .over .start { border-color: var(--lit); background: #161311; }
 .over[data-view=edit] #stage::after { content: "Drop to add"; position: absolute; inset: 16px; border: 1px dashed var(--lit); border-radius: 14px; display: grid; place-items: center; font-size: 20px; font-weight: 520; background: rgba(15, 15, 15, .8); }
@@ -173,12 +184,17 @@ dialog .check { margin-top: 14px; }
   main { grid-template: "stage" minmax(0, 1fr) "foot" auto "work" 208px "tabs" auto / minmax(0, 1fr); }
   #foot { padding: 0 12px 8px; }
   .remove { opacity: 1; }
-  #filters, #panel { grid-area: work; border: 0; border-top: 1px solid var(--line); }
-  #filters { display: flex; align-items: center; gap: 10px; overflow: auto hidden; padding: 12px; scrollbar-width: none; }
-  .filter, .filter[data-filter=original] { flex: none; width: 148px; margin: 0; height: 180px; grid-template: "look" 124px "words" 56px / 148px; align-items: start; }
-  .filter canvas, .filter[data-filter=original] canvas { width: 148px; height: 124px; object-fit: cover; }
-  .filter img { grid-area: look; place-self: end; width: 76px; height: 58px; margin: 0 4px 2px 0; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .55)); z-index: 1; }
-  .filter span { font-size: 11px; padding: 8px 10px; }
+  #shelf, #panel { grid-area: work; border: 0; border-top: 1px solid var(--line); }
+  #shelf { padding: 0; overflow: hidden; }
+  #shelf h2 { display: none; }
+  #cameras, #films { display: flex; align-items: center; gap: 10px; height: 100%; margin: 0; overflow: auto hidden; padding: 12px; scrollbar-width: none; }
+  .camera { flex: none; width: 132px; height: 156px; grid-template-rows: 116px auto; }
+  .camera img { width: 112px; height: 84px; }
+  .camera canvas { height: 116px; }
+  .film { flex: none; width: 148px; height: 180px; grid-template: "look" 116px "words" 64px / 148px; gap: 0; align-items: start; }
+  .film canvas { grid-area: look; width: 148px; height: 116px; object-fit: cover; }
+  .film img { grid-area: look; place-self: end; width: 58px; height: 62px; margin: 0 6px 4px 0; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .55)); z-index: 1; }
+  .film span { grid-area: words; font-size: 11px; padding: 8px 10px; }
   .section { border: 0; padding: 14px 20px; }
   .section h2 { display: none; }
   .slider.simple { grid-template: "name less track more" 44px / 84px 50px minmax(0, 1fr) 54px; }
@@ -189,7 +205,7 @@ dialog .check { margin-top: 14px; }
   #tabs { grid-area: tabs; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 0 8px env(safe-area-inset-bottom); }
   #tabs button { flex: 1; height: 48px; color: var(--faint); font-weight: 520; }
   #tabs [aria-selected=true] { color: var(--ink); }
-  body:not([data-tab=filters]) #filters, [data-tab=filters] #panel { display: none; }
+  body[data-tab=camera] :is(#films, #panel), body[data-tab=film] :is(#cameras, #panel), body:is([data-tab=adjust], [data-tab=frame]) #shelf { display: none; }
   body[data-tab=adjust] .section:not([data-tab=adjust]), body[data-tab=frame] .section:not([data-tab=frame]) { display: none; }
   input, .value { font-size: 16px; }
   .slider .value { font-size: 13px; }
