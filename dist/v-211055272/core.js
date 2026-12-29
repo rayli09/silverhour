@@ -2,7 +2,7 @@
 
 /** The tweaks, in the order the core reads them. */
 export const TWEAKS = ['strength', 'exposure', 'warmth', 'tint', 'contrast', 'highlights', 'shadows', 'saturation', 'fade',
-  'grain', 'grainSize', 'halation', 'mist', 'vignette', 'leakStrength', 'dustAmount', 'blend'];
+  'grain', 'grainSize', 'halation', 'mist', 'vignette', 'leakStrength', 'dustAmount', 'blend', 'flash', 'softness'];
 export const SIDE = 33;
 
 const packed = (tweaks) => Float32Array.from(TWEAKS, (name) => tweaks[name]);
@@ -37,8 +37,8 @@ export async function loadCore(bytes) {
     cameras() {
       const all = [];
       for (const [camera, film, kind, look, ...fx] of lines(e.camera_list)) {
-        const [grain, grainSize, halation, mist, vignette] = fx.map(Number);
-        (all[camera] ??= []).push({ film: Number(film), mono: kind === 'mono', slide: look === 'slide', effects: { grain, grainSize, halation, mist, vignette } });
+        const [grain, grainSize, halation, mist, vignette, flash, softness] = fx.map(Number);
+        (all[camera] ??= []).push({ film: Number(film), mono: kind === 'mono', slide: look === 'slide', effects: { grain, grainSize, halation, mist, vignette, flash, softness } });
       }
       return all;
     },
@@ -48,12 +48,16 @@ export async function loadCore(bytes) {
     },
     grainTile: () => borrow([512 * 512 * 4], (out) => copy(out, e.grain_tile(out, 512 * 512 * 4) >>> 0)),
     grainCell: (width, height, size) => e.grain_cell(width, height, size),
+    /** The light that spreads around in a photo, and in `soft` the photo without fine detail. */
     glow(pixels, width, height) {
-      const scale = e.glow_scale(width, height), w = Math.ceil(width / scale), h = Math.ceil(height / scale), count = w * h * 4;
-      return borrow([pixels, count * 4], (p, out) => {
-        check(e.glow_map(p, pixels.length, width, height, out, count));
-        return { texels: floats(out, count), width: w, height: h, scale };
-      });
+      const map = (scale, make) => {
+        const w = Math.ceil(width / scale), h = Math.ceil(height / scale), count = w * h * 4;
+        return borrow([pixels, count * 4], (p, out) => {
+          check(make(p, pixels.length, width, height, out, count));
+          return { texels: floats(out, count), width: w, height: h, scale };
+        });
+      };
+      return { ...map(e.glow_scale(width, height), e.glow_map), soft: map(e.soft_scale(width, height), e.soft_map) };
     },
     /** The light a leak adds, as a map like the glow's. */
     leak(film, kind, seed, width, height) {

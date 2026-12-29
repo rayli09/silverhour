@@ -8,7 +8,7 @@ import { steady } from './steady.js';
 const $ = (id) => document.getElementById(id);
 const PREVIEW = Math.min(2560, Math.max(1600, Math.round(Math.max(screen.width, screen.height) * devicePixelRatio)));
 const THUMB = 240;
-const NO_EFFECTS = { grain: 0, grainSize: 0, halation: 0, mist: 0, vignette: 0 };
+const NO_EFFECTS = { grain: 0, grainSize: 0, halation: 0, mist: 0, vignette: 0, flash: 0, softness: 0 };
 
 /** Tells the interface something. Until it is up, only a failure to start has to be shown. */
 let tell = (event, text) => { if (event === 'trouble') boot.fail(text); };
@@ -59,7 +59,7 @@ async function printOf(photo, shape) {
   if (read.size > 4) read.delete(read.keys().next().value);
   return print;
 }
-/** Opens files. `look` is the camera and film to open them in, when it isn't up to the interface. */
+/** Opens files. `look` is the place of the classic to open them in, when it isn't up to the interface. */
 async function add(files, look = '') {
   await started;
   let first = 1;
@@ -75,7 +75,7 @@ async function add(files, look = '') {
     first = 0;
   }
 }
-/** Opens a sample photo in its camera. */
+/** Opens a sample photo in its classic. */
 async function sample(name, look, taken, place) {
   try {
     const photo = await steady(`samples/${name}.webp`);
@@ -182,6 +182,7 @@ async function draw(edit, photo) {
   small.draw({ ...fx, grain: 0 }, loaded, smallCell);
   copy(small.canvas, photo.icon);
   for (const shown of document.querySelectorAll(`[data-photo="${id}"]`)) copy(photo.icon, shown);
+  if (classics !== name) await showClassics(edit, thumb);
   if (rack !== `${name} ${camera}`) await showRack(edit, thumb);
   if (leak && leaks !== `${name} ${roll} ${seed}`) await showLeaks(edit, thumb);
 }
@@ -216,6 +217,25 @@ async function showRack({ id, shape, camera }, thumb) {
     copy(small.canvas, $(loaded.film ? `roll-${loaded.film}` : 'bare'));
   }
   rack = `${id} ${nameOf(shape)} ${camera}`;
+}
+/** Shows the photo in every classic. The page says what each is made of. */
+let classics = '';
+const tables = {};
+async function showClassics({ id, shape }, thumb) {
+  const table = await stocked(cameras[0][0]);
+  if (again) return;
+  lay(small, thumb, table);
+  small.draw(NO_EFFECTS, cameras[0][0], 1);
+  copy(small.canvas, $('classic-bare'));
+  for (const shown of document.querySelectorAll('.classic[data-look]')) {
+    const [camera, roll, ...numbers] = shown.dataset.look.split(' ').map(Number), tweaks = Object.fromEntries(TWEAKS.map((name, i) => [name, numbers[i] / 100]));
+    tables[shown.dataset.classic] ??= await ask('table', roll, tweaks);
+    if (again) return;
+    lay(small, thumb, tables[shown.dataset.classic]);
+    small.draw({ ...tweaks, grain: 0 }, cameras[camera].find((one) => one.film === roll), 1);
+    copy(small.canvas, shown.querySelector('canvas'));
+  }
+  classics = `${id} ${nameOf(shape)}`;
 }
 /** Shows the photo with every kind of light leak. */
 let leaks = '';
@@ -304,7 +324,8 @@ const orders = {
   book(what) { if (what === 'open') $('book').showModal(); else $('book').close(); },
   keep(lines) { try { localStorage.setItem(KEPT, lines); } catch { tell('noted', 'This browser does not let Silverhour save recipes.'); } },
   link: (data) => link(...data.split('\n')),
-  reveal: (selector) => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+  // In the next frame, because the first photo opens before the editor is on screen.
+  reveal: (selector) => requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })),
 };
 globalThis.__bw_hooks = {
   silverhour: {
@@ -318,7 +339,7 @@ globalThis.__bw_hooks = {
 
 // Input that the web framework has no events for
 
-/** The camera and film for the photos that are being chosen, or nothing. */
+/** The place of the classic for the photos that are being chosen, or nothing. */
 let recipe = boot.look;
 const take = () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) add(files, recipe); };
 $('file').onchange = take;

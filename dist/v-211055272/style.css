@@ -42,6 +42,20 @@ h1 img { width: 36px; height: 36px; }
 main { display: grid; min-height: 0; grid-template: "shelf stage panel" minmax(0, 1fr) "shelf foot panel" auto / 286px minmax(0, 1fr) 312px; gap: 0 14px; padding: 0 14px 14px; }
 #shelf { grid-area: shelf; background: var(--surface); border-radius: var(--sheet); overflow-y: auto; padding: 18px 16px; scrollbar-width: none; }
 #shelf h2 { font-size: 17px; font-weight: 560; margin-bottom: 10px; }
+#racks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 99px; background: #101011; }
+#shelf #racks button { height: 34px; border-radius: 99px; color: var(--soft); font-size: 15px; font-weight: 560; }
+#shelf #racks [aria-selected=true] { background: var(--raised); color: var(--ink); }
+#classics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; }
+#shelf .classic { text-align: left; overflow: visible; }
+#shelf .classic:hover { background: none; }
+.classic::before { display: none; }
+.classic canvas { display: block; width: 100%; height: 88px; object-fit: cover; border-radius: 12px; background: var(--raised); transition: box-shadow .25s; }
+#shelf .classic[aria-pressed=true] canvas { box-shadow: 0 0 0 2px var(--gold), var(--glow); }
+.classic.card canvas { border: solid #f4f2eb; border-width: 5px 5px 15px; border-radius: 5px; }
+.classic strong { display: block; margin: 7px 2px 0; font-size: 14px; font-weight: 560; line-height: 1.25; }
+.classic span { display: block; margin: 0 2px; font-size: 12.5px; color: var(--soft); }
+.classic strong, .classic span { white-space: nowrap; }
+body[data-tab=classics] :is(#cameras, #films), body:not([data-tab=classics]) #classics { display: none; }
 #cameras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #cameras h2 { grid-column: 1 / -1; margin-bottom: 2px; }
 #shelf button { position: relative; border-radius: var(--card); overflow: hidden; }
@@ -231,8 +245,9 @@ summary::after { content: ""; width: 7px; height: 7px; border: solid var(--soft)
 .choices [data-frame="4"] i::before { width: 26px; height: 28px; background: #777; outline: 3px solid #faf9f6; border: 2px solid #050505; border-radius: 2px 1px 3px 1px; }
 .choices [data-frame="5"] i::before { width: 34px; height: 34px; background: radial-gradient(1.5px 1.2px, #f4f2eb 90%, transparent) 0 0 / 6.8px 6px repeat-x, radial-gradient(1.5px 1.2px, #f4f2eb 90%, transparent) 0 100% / 6.8px 6px repeat-x, linear-gradient(#050505 6px, #777 0 28px, #050505 0); }
 .choices [data-frame="6"] i::before { width: 34px; height: 34px; background: linear-gradient(#777, #777) center / 22px 15px no-repeat #ece9e0; border-radius: 2px; }
-.effects { grid-template-columns: repeat(3, 1fr); margin-bottom: 0; }
+.effects { margin-bottom: 0; }
 .effects i::before { width: 44px; height: 30px; border-radius: 3px; background: #555; }
+.effects [data-effect=flash] i::before { background: radial-gradient(circle at 50% 50%, #fff 3px, rgba(235, 243, 255, .85) 6px, rgba(190, 210, 240, .3) 12px, transparent 19px), #333; }
 .effects [data-effect=leak] i::before { background: radial-gradient(110% 130% at 100% 0, #fff3c8, #ffae42 22%, #f1511b 42%, rgba(200, 40, 20, .35) 62%, transparent 78%), #555; }
 .effects [data-effect=dust] i::before { background: radial-gradient(circle at 20% 30%, #fff 1.2px, transparent 1.8px), radial-gradient(circle at 72% 22%, #fff .8px, transparent 1.4px), radial-gradient(circle at 44% 66%, #fff 1px, transparent 1.6px), radial-gradient(circle at 86% 74%, #fff 1.3px, transparent 1.9px), radial-gradient(circle at 14% 82%, #fff .7px, transparent 1.3px), linear-gradient(transparent 48%, rgba(255, 255, 255, .55) 0 51%, transparent 0) 100% 0 / 60% 100% no-repeat, #555; }
 .effects [data-effect=double] i::before { background: radial-gradient(circle 10px at 37% 50%, rgba(255, 255, 255, .45) 97%, transparent), radial-gradient(circle 10px at 63% 50%, rgba(255, 255, 255, .45) 97%, transparent), #555; }
@@ -317,7 +332,9 @@ dialog .check { margin-top: 14px; }
   .remove { opacity: 1; }
   #shelf, #panel { grid-area: work; border-radius: var(--sheet) var(--sheet) 0 0; }
   #shelf { padding: 0; overflow: hidden; }
-  #shelf h2 { display: none; }
+  #shelf h2, #racks { display: none; }
+  #classics { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 124px; align-items: center; gap: 12px; height: 100%; padding: 12px 14px; overflow: auto hidden; scrollbar-width: none; }
+  .classic canvas { height: 128px; }
   #cameras, #films { display: flex; align-items: center; gap: 10px; height: 100%; margin: 0; overflow: auto hidden; padding: 12px; scrollbar-width: none; }
   .camera { flex: none; width: 132px; height: 156px; grid-template-rows: 116px auto; }
   .camera img { width: 112px; height: 84px; }
@@ -360,9 +377,9 @@ dialog .check { margin-top: 14px; }
   .looks button, .looks canvas { height: 48px; min-width: 48px; }
   .looks canvas { width: 48px; }
   .extra { margin-top: 8px; }
-  #tabs button { flex: 1; height: 48px; color: var(--faint); font-size: 15px; font-weight: 540; }
+  #tabs button { flex: 1 1 auto; height: 48px; color: var(--faint); font-size: 15px; font-weight: 540; }
   #tabs [aria-selected=true] { color: var(--gold); }
-  body[data-tab=camera] :is(#films, #panel), body[data-tab=film] :is(#cameras, #panel), body:is([data-tab=adjust], [data-tab=effects], [data-tab=frame]) #shelf { display: none; }
+  body[data-tab=camera] :is(#films, #panel), body[data-tab=film] :is(#cameras, #panel), body[data-tab=classics] #panel, body:is([data-tab=adjust], [data-tab=effects], [data-tab=frame]) #shelf { display: none; }
   body[data-tab=adjust] .section:not([data-tab=adjust]), body[data-tab=effects] .section:not([data-tab=effects]), body[data-tab=frame] .section:not([data-tab=frame]) { display: none; }
   input, .value { font-size: 16px; }
   .slider .value { font-size: 13px; }

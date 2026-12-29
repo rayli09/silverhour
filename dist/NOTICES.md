@@ -9,20 +9,23 @@ Small corrections come from measuring scans on Wikimedia Commons. Only the measu
 
 They approximate how a film looks. No maker supplied, checked or endorses them. [How it works](docs/how-it-works.md) says which parts are set by eye.
 
-Kodak, Fuji, Ilford, Olympus, Contax, Leica, Ricoh and the names of their cameras and films belong to their owners. They say what a look takes after and don't imply endorsement.
+Kodak, Fuji, Ilford, Olympus, Contax, Leica, Ricoh, Canon and the names of their cameras and films belong to their owners. They say what a look takes after and don't imply endorsement.
 
-The pictures of cameras and films are illustrations without logos, not product photos. The Kodak, Olympus and Contax cameras and all film rolls are modelled in `art/`, with labels of our own design. The other cameras come from [OpenDazz](https://github.com/rayli09/open-dazz) (MIT, Copyright (c) 2026 Ray Li).
+The pictures of cameras and films are illustrations without logos, not product photos. The Kodak, Olympus, Contax and Canon cameras, all film rolls and the memory card are modelled in `art/`, with labels of our own design. The other cameras come from [OpenDazz](https://github.com/rayli09/open-dazz) (MIT, Copyright (c) 2026 Ray Li).
 
 The sample photos show places in Europe. They are Wikimedia Commons featured pictures dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), taken from [wikimedia-commons-fp-set](https://github.com/waitblock/wikimedia-commons-fp-set), then cropped and made smaller:
 
 | Photo | Source |
 | --- | --- |
 | Montmartre, Paris, by Pierre Blaché | [Restaurants, Place du Tertre](https://commons.wikimedia.org/wiki/File:Restaurants,_Place_du_Tertre,_Paris_30_September_2019.jpg) |
-| Pont Royal, Paris, by Pierre Blaché | [Pont Royal and Musée d'Orsay](https://commons.wikimedia.org/wiki/File:Pont_Royal_and_Mus%C3%A9e_d%27Orsay,_Paris_10_July_2020.jpg) |
 | Karystos, Greece | [Bourtzi castle harbour](https://commons.wikimedia.org/wiki/File:Bourtzi_castle_harbour_Karystos_Euboea_Greece.jpg) |
 | Tiber, Rome | [Sant'Angelo bridge, dusk](https://commons.wikimedia.org/wiki/File:Sant%27Angelo_bridge,_dusk,_Rome,_Italy.jpg) |
 | Viborg, Denmark | [Les Parapluies de Viborg](https://commons.wikimedia.org/wiki/File:Les_Parapluies_de_Viborg.jpg) |
 | Bernina Pass, Switzerland | [Berninabahn im Winter](https://commons.wikimedia.org/wiki/File:Berninabahn_zwischen_Lagalb_und_Ospizio_Bernina_im_Winter.jpg) |
+| Mespelbrunn, Germany | [Wasserschloss Mespelbrunn](https://commons.wikimedia.org/wiki/File:Wasserschloss_Mespelbrunn,_6.jpg) |
+| Børsen, Copenhagen | [Børsen](https://commons.wikimedia.org/wiki/File:B%C3%B8rsen_Copenhagen_Denmark.jpg) |
+| Abbotsford, Scotland, by Michael D Beckwith | [Abbotsford House study room](https://commons.wikimedia.org/wiki/File:Abbotsford_House_Study_Room.jpg) |
+| Arc de Triomphe, Paris, by Wilfredor | [Arc de Triomphe at night](https://commons.wikimedia.org/wiki/File:Arc_de_Triomphe_de_l%27%C3%89toile_at_night_vertical_fix.jpg) |
 
 The page uses the [Familjen Grotesk](https://github.com/Familjen-Sthlm/Familjen-Grotesk) typeface under the [SIL Open Font License](licenses/FamiljenGrotesk-OFL.txt). The labels on the film rolls use [Geist](https://github.com/vercel/geist-font) under the [same license](licenses/Geist-OFL.txt).
 

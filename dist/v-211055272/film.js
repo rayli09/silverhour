@@ -7,7 +7,8 @@ void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Positio
 const FRAGMENT = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D;
 uniform sampler2D photo; uniform sampler3D table; uniform sampler2D glow; uniform sampler2D tile; uniform sampler2D stamp;
-uniform sampler2D second; uniform sampler2D leak; uniform sampler2D dust;
+uniform sampler2D second; uniform sampler2D soft; uniform vec2 softSize; uniform float softScale; uniform float softness; uniform float flash;
+uniform sampler2D leak; uniform sampler2D dust;
 uniform vec2 shares; uniform vec2 leakSize; uniform float leakScale; uniform float leakGain; uniform bool dusty; uniform vec3 dustTone;
 uniform ivec2 size; uniform vec2 glowSize; uniform float glowScale; uniform ivec4 box; uniform bool mono;
 uniform float halation; uniform float mist; uniform float vignette; uniform float rough; uniform float cell;
@@ -20,14 +21,16 @@ void main() {
   vec2 middle = vec2(at) + 0.5;
   vec3 c = light(texelFetch(photo, at, 0).rgb);
   if (shares.y > 0.0) c = min(c * shares.x + light(texelFetch(second, at, 0).rgb) * shares.y, 1.0);
-  if (halation > 0.0 || mist > 0.0) {
+  vec2 half_ = vec2(size) * 0.5, d = middle - half_;
+  float r = dot(d, d) / dot(half_, half_);
+  if (softness > 0.0) c = mix(c, texture(soft, middle / softScale / softSize).rgb, clamp(softness * (0.6 + r), 0.0, 1.0));
+  if (halation > 0.0 || mist > 0.0 || flash > 0.0) {
     vec4 spread = texture(glow, middle / glowScale / glowSize);
+    if (flash > 0.0) c *= 1.0 - 0.6 * flash + flash * exp(-3.0 * r) * 0.62 / (dot(spread.rgb, vec3(0.2126, 0.7152, 0.0722)) + 0.16) * vec3(0.97, 1.0, 1.07);
     float ring = spread.a * halation * 3.4 * (1.0 - clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     c = mix(c, max(spread.rgb, c * 0.55), mist * 0.42) + ring * vec3(1.0, 0.15, 0.05);
   }
   if (vignette != 0.0) {
-    vec2 half_ = vec2(size) * 0.5, d = middle - half_;
-    float r = dot(d, d) / dot(half_, half_);
     c *= 1.0 - vignette * 0.72 * r * r * (1.5 - 0.5 * r);
   }
   if (leakGain > 0.0) c += texture(leak, middle / leakScale / leakSize).rgb * leakGain;
@@ -64,7 +67,7 @@ export class Film {
 
   start() {
     const { gl, tile } = this;
-    this.photo = this.glow = this.table = this.stamp = this.second = this.leak = this.dust = undefined;
+    this.photo = this.glow = this.table = this.stamp = this.second = this.soft = this.leak = this.dust = undefined;
     const program = this.program = gl.createProgram();
     for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
       const s = gl.createShader(kind);
@@ -91,6 +94,7 @@ export class Film {
       ['photo', flat, gl.NEAREST, gl.CLAMP_TO_EDGE], ['table', gl.TEXTURE_3D, gl.LINEAR, gl.CLAMP_TO_EDGE],
       ['glow', flat, gl.LINEAR, gl.CLAMP_TO_EDGE], ['tile', flat, gl.LINEAR, gl.REPEAT], ['stamp', flat, gl.NEAREST, gl.CLAMP_TO_EDGE],
       ['second', flat, gl.NEAREST, gl.CLAMP_TO_EDGE], ['leak', flat, gl.LINEAR, gl.CLAMP_TO_EDGE], ['dust', flat, gl.NEAREST, gl.CLAMP_TO_EDGE],
+      ['soft', flat, gl.LINEAR, gl.CLAMP_TO_EDGE],
     ].entries()) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(kind, gl.createTexture());
@@ -119,7 +123,7 @@ export class Film {
   }
 
   /** The core's glow map for the photo, or for both photos of a double exposure. */
-  setGlow(glow) { this.setMap('glow', glow); }
+  setGlow(glow) { this.setMap('glow', glow); this.setMap('soft', glow.soft); }
   /** The core's light leak, or null for none. */
   setLeak(leak) { this.setMap('leak', leak); }
   setMap(name, map) {
@@ -189,6 +193,10 @@ export class Film {
     gl.uniform1f(at.halation, effects.halation);
     gl.uniform1f(at.mist, effects.mist);
     gl.uniform1f(at.vignette, effects.vignette);
+    gl.uniform1f(at.flash, effects.flash);
+    gl.uniform1f(at.softness, effects.softness);
+    gl.uniform2f(at.softSize, glow.soft.width, glow.soft.height);
+    gl.uniform1f(at.softScale, glow.soft.scale);
     gl.uniform1f(at.rough, effects.grain * 2 * Math.min(cell, 1));
     gl.uniform1f(at.cell, cell);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
