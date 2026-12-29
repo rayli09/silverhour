@@ -317,6 +317,49 @@ try {
   await settled(mine);
   assert.equal(await mine.innerText('#recipe'), 'Ricoh GR + Tri-X 400');
 
+  // It is named, saved, still there after a reload, and copied as a link that opens it for someone else.
+  await mine.locator('#s-warmth').fill('0.3');
+  await mine.click('#recipe');
+  await mine.fill('#recipe-name', 'Night & rain #1 (夜)');
+  await mine.keyboard.press('Enter');
+  await mine.waitForSelector('#mine .pick');
+  if (shots) await mine.screenshot({ path: join(shots, 'book.png') });
+  await mine.evaluate(() => { navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }; });
+  await mine.click('#share-recipe');
+  await mine.waitForFunction(() => document.getElementById('book-note').textContent === 'Link copied');
+  const shared = await mine.evaluate(() => copied);
+  assert.ok(/^\S+#camera=gr&film=tri-x-400&warmth=30&name=[^\s#()]+$/.test(shared), shared);
+  await mine.click('#cook-all');
+  await mine.waitForSelector('#book', { state: 'hidden' });
+  await mine.click('.shot:nth-child(1) button');
+  await settled(mine);
+  assert.equal(await mine.innerText('#recipe strong'), 'Ricoh GR + Tri-X 400');
+  await mine.reload();
+  await mine.waitForSelector('body[data-ready]');
+  await mine.click('[data-sample=seine]');
+  await mine.waitForSelector('body[data-view=edit]');
+  await settled(mine);
+  await mine.click('#recipe');
+  assert.equal(await mine.innerText('#mine strong'), 'Night & rain #1 (夜)');
+  await mine.click('#mine .pick');
+  await settled(mine);
+  assert.equal(await mine.innerText('#recipe strong'), 'Ricoh GR + Tri-X 400');
+
+  const friend = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  friend.setDefaultTimeout(15000);
+  friend.on('pageerror', (e) => problems.push(e.message));
+  await friend.goto(shared);
+  await friend.waitForSelector('body[data-ready]');
+  assert.equal(await friend.innerText('#empty h2'), 'Night & rain #1 (夜)');
+  if (shots) await friend.screenshot({ path: join(shots, 'phone-shared.png') });
+  await friend.setInputFiles('#file', await scene(friend, 'theirs.png', 600, 900));
+  await friend.waitForSelector('body[data-view=edit]');
+  await settled(friend);
+  assert.equal(await friend.textContent('#recipe span'), 'Color +30');
+  await friend.tap('#recipe');
+  assert.equal(await friend.inputValue('#recipe-name'), 'Night & rain #1 (夜)');
+  if (shots) await friend.screenshot({ path: join(shots, 'phone-book.png') });
+
   // An iPhone shares the photo, so it can go to Photos. If that needs a fresh press, the button asks for one.
   const iphone = await browser.newPage({ ...browsers.devices['iPhone 15'], defaultBrowserType: undefined });
   iphone.setDefaultTimeout(15000);

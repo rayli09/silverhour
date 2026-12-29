@@ -49,23 +49,6 @@ pub fn dashed(day: u32) -> str {
     "${text[0u64..4u64]}-${text[4u64..6u64]}-${text[6u64..8u64]}"
 }
 
-/// The recipe of an edit in words: the camera with its film, then what was changed by hand.
-pub fn recipe_of(e: Edit) -> (str, str) {
-    let camera = silverhour.cameras()[e.camera.to_u64()]
-    let name = if e.camera == 0 { "No recipe" } else { "${camera.maker} ${camera.name} + ${silverhour.films()[e.film.to_u64()].name}" }
-    let home = tweaks_of(e.camera, e.film)
-    let changes = ""
-    let all: Vec<Slider> = []
-    for one in simple() { all.push(one.clone()) }
-    for one in fine() { all.push(one.clone()) }
-    for one in all {
-        if e.tweaks[one.tweak] == home[one.tweak] { continue }
-        let comma = if changes.is_empty() { "" } else { ", " }
-        changes = "$changes$comma${one.label} ${reads(e.tweaks[one.tweak].to_i32(), one.low, one.high)}"
-    }
-    (name, changes)
-}
-
 pub fn draw(s: State, mut v: web.View<Msg>) {
     draw_header(s, mut v)
     v.main_el { v =>
@@ -91,6 +74,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         }
     }
     draw_save(s, mut v)
+    draw_book(s, mut v)
     v.p { v =>
         v.id("status")
         v.role("status")
@@ -234,12 +218,16 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
         }
         draw_start(s, mut v)
         let plain = match s.shown { .Some(shown) => shown.view == .Original, .None => false }
-        v.p { v =>
+        v.button { v =>
             v.id("recipe")
+            v.title_attr("Save or share this recipe")
+            v.aria("haspopup", "dialog")
+            v.on_click(.Book)
             v.hidden(plain || s.near || s.cropping is .Some(_))
             let (name, changes) = recipe_of(s.edit())
             v.strong { v => v.text(name) }
             if !changes.is_empty() { v.span { v => v.text(changes) } }
+            icon(mut v, "m6 8 4 4 4-4")
         }
         v.p { v => v.id("badge"); v.hidden(!plain); v.text("Original") }
         v.button { v =>
@@ -348,16 +336,21 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
         }
         v.div { v =>
             v.class("start")
-            v.h2 { v => v.text("Vintage film recipes for your photos") }
+            // Someone sent a recipe, or the page says what it makes.
+            let (title, about, promise) = match s.given {
+                .Some(one) => (one.name.clone(), "${in_words(one.edit)}. ", "A vintage film recipe, shared with you.")
+                .None => ("Vintage film recipes for your photos", "A recipe is an old camera and the film inside it. ", "Your photos never leave this device.")
+            }
+            v.h2 { v => v.text(title) }
             v.p { v =>
-                v.span { v => v.text("A recipe is an old camera and the film inside it. ") }
-                v.span { v => v.text("Your photos never leave this device.") }
+                v.span { v => v.text(about) }
+                v.span { v => v.text(promise) }
             }
             v.button { v =>
                 v.id("choose")
                 v.class("main")
                 v.on_click(.AddPhotos)
-                v.text("Choose photos")
+                v.text(if s.given is .Some(_) { "Use on my photo" } else { "Choose photos" })
             }
         }
         v.h3 { v => v.text("Or start from a recipe") }

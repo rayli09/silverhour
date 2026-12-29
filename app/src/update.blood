@@ -32,6 +32,16 @@ pub enum Msg {
     Remove(u32)
     Try(u32)
     Use(u32)
+    Book
+    CloseBook
+    Name
+    Keep
+    Cook(u32)
+    CookStarter(u32)
+    CookAll
+    DropRecipe(u32)
+    PutBack
+    ShareRecipe
     CompareStart
     CompareEnd
     CompareFocus
@@ -338,6 +348,16 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
         }
         // Asks for photos to open with the recipe of a sample.
         .Use(i) => { let one = samples()[i.to_u64()]; send(mut c, "choose", "${one.camera} ${one.film}"); return false }
+        .Book => show_book(mut s, mut c),
+        .CloseBook => { send(mut c, "book", "close"); return false }
+        .Name => s.naming = ev.value.clone(),
+        .Keep => keep(mut s, mut c),
+        .Cook(i) => if i.to_u64() < s.book.len() { let one = s.book[i.to_u64()].clone(); cook(mut s, mut c, one) },
+        .CookStarter(i) => cook(mut s, mut c, starters()[i.to_u64()]),
+        .CookAll => cook_all(mut s, mut c),
+        .DropRecipe(i) => drop_recipe(mut s, mut c, i.to_u64()),
+        .PutBack => put_back(mut s, mut c),
+        .ShareRecipe => { share_recipe(s, mut c); return false }
         .CompareStart => {
             let p = web.PointerEvent.parse(ev.value)
             c.pointer_capture_sel("#compare", p.pointer_id, true)
@@ -397,7 +417,7 @@ pub fn notify(mut s: State, ev: web.HostEvent, tag: str, mut c: web.Cmds<Msg>) -
 }
 
 fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) -> bool {
-    if s.is_empty() || s.saving { return false }
+    if s.is_empty() || s.saving || s.booking { return false }
     let command = key.mods & (web.MOD_CTRL | web.MOD_META) != 0
     let name = key.key.lower()
     let typing = s.focus == .Typing
@@ -469,17 +489,27 @@ fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
         // A photo was opened: id, size, day, 1 for the first of its batch, its camera and film or nothing, name.
         "opened" => {
             if parts.len() < 7 { return }
+            // A recipe from a link is for the first photos opened after it.
+            if parts[4] == "1" { s.serving = s.given.clone(); s.given = .None }
             let given = parts[5].split(" ")
             let camera = number(given, 0)
             let edit = if given.len() == 2 && camera.to_u64() < silverhour.cameras().len() && takes(camera, number(given, 1)) {
                 Edit.fresh(camera, number(given, 1))
-            } else { Edit.fresh(s.edit().camera, s.edit().film) }
+            } else if s.serving is .Some(one) { one.edit } else { Edit.fresh(s.edit().camera, s.edit().film) }
             s.photos.push(Photo {
                 id: number(parts, 0), name: parts[6].clone(), full: Size { width: number(parts, 1), height: number(parts, 2) }, taken: number(parts, 3), edit,
                 past: [], future: [], run: 0
             })
             if parts[4] == "1" { open(mut s, mut c, s.photos.len() - 1) }
         }
+        "given" => receive(mut s, mut c, port.data),
+        // The kept recipes, one on each line.
+        "kept" => {
+            s.book.clear()
+            for line in port.data.split("\n") { if recipe_from(line) is .Some(one) { s.book.push(one.clone()) } }
+        }
+        "noted" => s.book_note = port.data.clone(),
+        "shut" => { s.booking = false; s.dropped = .None }
         "tried" => s.trying = .None,
         "say" => say(mut s, mut c, port.data),
         // The canvas was drawn: id, look, size.

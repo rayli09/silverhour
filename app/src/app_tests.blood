@@ -267,3 +267,61 @@ test "a recipe card asks for photos with its camera and film" {
     let s = silverhour_app.State.new()
     assert act(mut s, .Use(0), "").contains("choose\n4 7")
 }
+
+test "a recipe reads back from its text" {
+    let e = silverhour_app.Edit.fresh(5, 5)
+    assert silverhour_app.recipe_text("Greek & summer", e) == "camera=leica&film=kodachrome-64&name=Greek & summer"
+    e.frame = 1
+    e.tweaks[1] = 40
+    e.tweaks[9] = 80
+    let text = silverhour_app.recipe_text("夏天 &name=x", e)
+    assert text == "camera=leica&film=kodachrome-64&frame=white&exposure=40&grain=80&name=夏天 &name=x"
+    let .Some(back) = silverhour_app.recipe_from(text) else { assert false; return }
+    assert back.name == "夏天 &name=x"
+    assert back.edit == e
+}
+
+/// This link is out there. It has to open the same recipe forever.
+test "an old link still opens, whatever is added" {
+    let .Some(one) = silverhour_app.recipe_from("camera=gr&film=tri-x-400&later=7&grain=90&exposure=99999&contrast=no&name=Rome") else { assert false; return }
+    assert one.name == "Rome"
+    assert one.edit.camera == 6 && one.edit.film == 8
+    assert one.edit.tweaks[9] == 90
+    assert one.edit.tweaks[1] == 0
+    assert one.edit.tweaks[4] == 0
+}
+
+test "a link for a camera or film that doesn't exist is refused" {
+    for text in ["", "camera=nokia&film=gold-200&name=", "camera=gr&film=gold-200&name=", "film=gold-200"] { assert silverhour_app.recipe_from(text) is .None }
+}
+
+test "recipes are kept, replaced by name, removed and put back" {
+    let s = with_photo()
+    let _ = act(mut s, .Book, "")
+    assert s.naming == "Golden hour postcard"
+    let _ = act(mut s, .Name, "Mine")
+    assert act(mut s, .Keep, "").contains("keep\ncamera=instamatic&film=gold-200&name=Mine\n")
+    let _ = act(mut s, .Slide(1), "0.5")
+    assert act(mut s, .Keep, "").contains("exposure=50&name=Mine\n")
+    assert s.book.len() == 1
+    let _ = act(mut s, .DropRecipe(0), "")
+    assert s.book.is_empty()
+    let _ = act(mut s, .PutBack, "")
+    assert s.book[0].name == "Mine"
+    let _ = act(mut s, .Pick(6), "")
+    let _ = act(mut s, .Cook(0), "")
+    assert s.edit().camera == 1 && s.edit().tweaks[1] == 50
+    let _ = act(mut s, .Undo, "")
+    assert s.edit().camera == 6
+}
+
+test "a recipe from a link goes to every photo opened with it, and not to later ones" {
+    let s = silverhour_app.State.new()
+    let _ = hear(mut s, "given", "camera=leica&film=ektachrome&warmth=30&name=Trip")
+    let _ = hear(mut s, "opened", "1\n400\n300\n20200710\n1\n\na.jpg")
+    let _ = hear(mut s, "opened", "2\n400\n300\n20200710\n0\n\nb.jpg")
+    let _ = hear(mut s, "opened", "3\n400\n300\n20200710\n1\n\nc.jpg")
+    assert s.photos[0].edit.tweaks[2] == 30 && s.photos[1].edit.tweaks[2] == 30
+    assert s.photos[1].edit.film == 6
+    assert s.photos[2].edit.tweaks[2] == 0
+}

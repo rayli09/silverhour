@@ -235,13 +235,23 @@ pub struct State {
     pub trouble: str
     /// The last picture asked for, so the same one is never asked for twice.
     pub asked: str
+    /// The kept recipes, whether their dialog is open, the name being typed there, its message, and the one just removed.
+    pub book: Vec<Recipe>
+    pub booking: bool
+    pub naming: str
+    pub book_note: str
+    pub dropped: Option<Recipe>
+    /// A recipe from a link, waiting for photos, and the one the photos being opened now get.
+    pub given: Option<Recipe>
+    pub serving: Option<Recipe>
 }
 
 pub fn State.new() -> State {
     State {
         photos: [], at: 0, shown: .None, comparing: false, stage: web.ResizeEvent { width: 0.0, height: 0.0, dpr: 1.0 },
         near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, cropping: .None, focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
-        status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, ready: false, save_note: "", trouble: "", asked: ""
+        status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, ready: false, save_note: "", trouble: "", asked: "",
+        book: [], booking: false, naming: "", book_note: "", dropped: .None, given: .None, serving: .None
     }
 }
 

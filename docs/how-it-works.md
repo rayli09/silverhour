@@ -28,6 +28,12 @@ Scans show other places than our photos, so we compare differences: scans agains
 
 To change a film, edit its line in `FILMS` in `films/fit.py` and run it. If its look changed much, run `films/match.py` first. To add one, also add it to `films()` and `stock_of()` in `core/src/cameras.blood`, and draw its roll with `art/rolls.py`. Cameras are in the same file.
 
+## Recipes and links
+
+A recipe is one line of text, such as `camera=leica&film=kodachrome-64&exposure=20&name=Greek summer`. It says the camera, the film and only what was changed by hand. The browser keeps saved recipes in this form, and a shared link carries it after the `#`, which browsers never send to a server.
+
+Links are out there for good. Never change a key, an id or what a number means. New settings get a new key and are off unless a recipe names them; old versions skip keys they don't know. `app/src/recipe.blood` has both directions, and a test holds an old link.
+
 ## Layout
 
 - `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.

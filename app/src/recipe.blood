@@ -1,0 +1,250 @@
+/// Recipes: a camera, a film and what was changed by hand, under a name. This is how they are kept and shared.
+namespace silverhour_app
+
+/// The most bytes a name has. A link could bring any.
+const LONGEST_NAME: u64 = 160
+
+/// The photo's own parts of `edit`, its crop and date, mean nothing here.
+pub struct Recipe { pub name: str, pub edit: Edit }
+
+/// The same photo, with the camera, film and settings of a recipe.
+pub fn Edit.cooked(e: Edit, recipe: Edit) -> Edit { Edit { turns: e.turns, crop: e.crop, day: e.day, ..recipe } }
+
+fn frame_id(frame: u32) -> str { match frame { 1 => "white", 2 => "black", 3 => "instant", _ => "none" } }
+
+fn all_sliders() -> Vec<Slider> {
+    let all: Vec<Slider> = []
+    for one in simple() { all.push(one.clone()) }
+    for one in fine() { all.push(one.clone()) }
+    all
+}
+
+/// A recipe as text, such as `camera=leica&film=kodachrome-64&exposure=20&name=Greek summer`.
+/// Links out there hold this, so a key, an id and what a number means never change. New keys are fine: `recipe_from`
+/// skips what it doesn't know, and what is missing is as the camera and the film come. The name is last, so it can hold anything.
+pub fn recipe_text(name: str, e: Edit) -> str {
+    let text = "camera=${silverhour.cameras()[e.camera.to_u64()].id}&film=${silverhour.films()[e.film.to_u64()].id}"
+    if e.frame != frame_of(e.camera) { text = "$text&frame=${frame_id(e.frame)}" }
+    let home = tweaks_of(e.camera, e.film)
+    for one in all_sliders() { if e.tweaks[one.tweak] != home[one.tweak] { text = "$text&${one.key}=${e.tweaks[one.tweak]}" } }
+    "$text&name=${name.replace("\n", " ").trim()}"
+}
+
+/// Reads a recipe from a link or from what was kept. None when its camera or film is unknown.
+pub fn recipe_from(text: str) -> Option<Recipe> {
+    let halves = text.split("&name=")
+    let name = ""
+    for i in 1..halves.len() { name = if i == 1 { halves[i].clone() } else { "$name&name=${halves[i]}" } }
+    if name.len() > LONGEST_NAME { name = "" }
+    let fields = halves[0].split("&")
+    let .Some(c) = camera_named(field(fields, "camera")) else { return .None }
+    let .Some(f) = film_named(field(fields, "film")) else { return .None }
+    if !takes(c, f) { return .None }
+    let edit = Edit.fresh(c, f)
+    let frame = field(fields, "frame")
+    for i in 0..silverhour.Frame.all().len() { if frame_id(i.to_u32()) == frame { edit.frame = i.to_u32() } }
+    for one in all_sliders() {
+        let n = std.num.parse_f64(field(fields, one.key)) catch { std.Malformed { .. } => continue }
+        if n >= -1000.0 && n <= 1000.0 { edit.tweaks[one.tweak] = std.num.clamp(rounded(n), one.low, one.high).to_i16() }
+    }
+    .Some(Recipe { name: name.trim(), edit })
+}
+
+/// The value of `key` in `key=value` fields, or nothing.
+fn field(fields: Vec<str>, key: str) -> str {
+    for one in fields {
+        let pair = one.split("=")
+        if pair.len() == 2 && pair[0] == key { return pair[1].clone() }
+    }
+    ""
+}
+
+fn camera_named(id: str) -> Option<u32> {
+    let all = silverhour.cameras()
+    for i in 0..all.len() { if all[i].id == id { return .Some(i.to_u32()) } }
+    .None
+}
+
+fn film_named(id: str) -> Option<u32> {
+    let all = silverhour.films()
+    for i in 0..all.len() { if all[i].id == id { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// The recipe of an edit in words: the camera with its film, then what was changed by hand.
+pub fn recipe_of(e: Edit) -> (str, str) {
+    let camera = silverhour.cameras()[e.camera.to_u64()]
+    let name = if e.camera == 0 { "No recipe" } else { "${camera.maker} ${camera.name} + ${silverhour.films()[e.film.to_u64()].name}" }
+    let home = tweaks_of(e.camera, e.film)
+    let changes = ""
+    for one in all_sliders() {
+        if e.tweaks[one.tweak] == home[one.tweak] { continue }
+        let comma = if changes.is_empty() { "" } else { ", " }
+        changes = "$changes$comma${one.label} ${reads(e.tweaks[one.tweak].to_i32(), one.low, one.high)}"
+    }
+    (name, changes)
+}
+
+/// `recipe_of` in one line.
+fn in_words(e: Edit) -> str {
+    let (name, changes) = recipe_of(e)
+    if changes.is_empty() { name } else { "$name, $changes" }
+}
+
+/// The recipes that come with Silverhour.
+fn starters() -> Vec<Recipe> {
+    let all: Vec<Recipe> = []
+    for one in samples() { all.push(Recipe { name: one.recipe.clone(), edit: Edit.fresh(one.camera, one.film) }) }
+    all
+}
+
+fn show_book(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() { return }
+    // A recipe that has a name already shows it.
+    s.naming = ""
+    let mine = recipe_text("", s.edit())
+    for one in starters() { if recipe_text("", one.edit) == mine { s.naming = one.name.clone() } }
+    for one in s.book { if recipe_text("", one.edit) == mine { s.naming = one.name.clone() } }
+    if s.serving is .Some(one) { if recipe_text("", one.edit) == mine { s.naming = one.name.clone() } }
+    s.booking = true
+    s.book_note = ""
+    s.dropped = .None
+    send(mut c, "book", "open")
+}
+
+/// Puts the book where the browser keeps it.
+fn store(s: State, mut c: web.Cmds<Msg>) {
+    let lines = ""
+    for one in s.book { lines = "$lines${recipe_text(one.name, one.edit)}\n" }
+    send(mut c, "keep", lines)
+}
+
+/// Keeps the recipe of the photo on screen, in place of one with the same name.
+fn keep(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() { return }
+    if s.naming.trim().is_empty() { s.naming = in_words(s.edit()) }
+    let name = s.naming.trim()
+    s.book_note = "Saved ${name}"
+    s.dropped = .None
+    let edit = s.edit()
+    let known = false
+    for i in 0..s.book.len() { if s.book[i].name == name { s.book[i].edit = edit; known = true } }
+    if !known { s.book.push(Recipe { name, edit }) }
+    store(s, mut c)
+}
+
+fn drop_recipe(mut s: State, mut c: web.Cmds<Msg>, at: u64) {
+    if at >= s.book.len() { return }
+    let gone = s.book.remove(at) catch { NotFound { .. } => return }
+    s.book_note = "Removed ${gone.name}"
+    s.dropped = .Some(gone)
+    store(s, mut c)
+}
+
+fn put_back(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.dropped is .Some(gone) { s.book.push(gone.clone()) }
+    s.dropped = .None
+    s.book_note = ""
+    store(s, mut c)
+}
+
+fn cook(mut s: State, mut c: web.Cmds<Msg>, recipe: Recipe) {
+    if s.is_empty() { return }
+    change(mut s, s.edit().cooked(recipe.edit), 0)
+    send(mut c, "book", "close")
+    say(mut s, mut c, recipe.name)
+}
+
+/// Uses the recipe of the photo on screen on all of them.
+fn cook_all(mut s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() { return }
+    let recipe = s.edit()
+    for i in 0..s.photos.len() { s.photos[i].change(s.photos[i].edit.cooked(recipe), 0) }
+    send(mut c, "book", "close")
+    say(mut s, mut c, "Used on all ${s.photos.len()} photos")
+}
+
+fn share_recipe(s: State, mut c: web.Cmds<Msg>) {
+    if s.is_empty() { return }
+    let name = s.naming.trim()
+    let title = if name.is_empty() { in_words(s.edit()) } else { name }
+    send(mut c, "link", "$title\n${recipe_text(name, s.edit())}")
+}
+
+/// The page was opened with a recipe in its address.
+fn receive(mut s: State, mut c: web.Cmds<Msg>, text: str) {
+    let .Some(recipe) = recipe_from(text) else { say(mut s, mut c, "This link has no recipe that Silverhour knows."); return }
+    if recipe.name.is_empty() { recipe.name = in_words(recipe.edit) }
+    if s.is_empty() { s.given = .Some(recipe) } else { cook(mut s, mut c, recipe) }
+}
+
+/// A row in the dialog: a recipe to use.
+fn draw_row(one: Recipe, msg: Msg, mut v: web.View<Msg>) {
+    v.button { v =>
+        v.class("pick")
+        v.on_click(msg)
+        v.img("cameras/${silverhour.cameras()[one.edit.camera.to_u64()].id}.webp", "") { v => v.attr("loading", "lazy") }
+        v.div { v =>
+            v.strong { v => v.text(one.name) }
+            v.span { v => v.text(in_words(one.edit)) }
+        }
+    }
+}
+
+fn draw_book(s: State, mut v: web.View<Msg>) {
+    v.dialog { v =>
+        v.id("book")
+        v.aria("labelledby", "book-title")
+        if !s.booking { return }
+        let e = s.edit()
+        v.div { v =>
+            v.class("top")
+            v.h2 { v => v.id("book-title"); v.text("Recipe") }
+            v.button { v => v.class("shut"); v.aria_label("Close"); v.on_click(.CloseBook); icon(mut v, "M4 4l12 12M16 4 4 16") }
+        }
+        if e.camera == 0 { v.p { v => v.class("now"); v.text("Pick a camera to make a recipe.") } } else {
+            v.p { v => v.class("now"); v.text(in_words(e)) }
+            v.div { v =>
+                v.class("keep")
+                v.input { v =>
+                    v.id("recipe-name")
+                    v.aria_label("Name")
+                    v.placeholder("Name this recipe")
+                    v.attr("maxlength", "40")
+                    v.attr("autocomplete", "off")
+                    v.value_prop(s.naming)
+                    v.on_input(.Name)
+                }
+                v.button { v => v.id("keep"); v.class("quiet"); v.on_click(.Keep); v.text("Save") }
+            }
+            v.div { v =>
+                v.class("row")
+                if s.photos.len() > 1 { v.button { v => v.id("cook-all"); v.class("quiet"); v.on_click(.CookAll); v.text("Use on all ${s.photos.len()} photos") } }
+                v.button { v => v.id("share-recipe"); v.class("main"); v.on_click(.ShareRecipe); v.text("Share link") }
+            }
+        }
+        v.p { v =>
+            v.id("book-note")
+            v.role("status")
+            v.text(s.book_note)
+            if s.dropped is .Some(_) { v.button { v => v.id("put-back"); v.on_click(.PutBack); v.text("Undo") } }
+        }
+        if !s.book.is_empty() {
+            v.h3 { v => v.text("Your recipes") }
+            v.ul { v =>
+                v.id("mine")
+                for i in 0..s.book.len() {
+                    v.li { v =>
+                        draw_row(s.book[i], .Cook(i.to_u32()), mut v)
+                        v.button { v => v.class("shut"); v.aria_label("Remove ${s.book[i].name}"); v.on_click(.DropRecipe(i.to_u32())); icon(mut v, "M4 4l12 12M16 4 4 16") }
+                    }
+                }
+            }
+        }
+        v.h3 { v => v.text("From Silverhour") }
+        v.ul { v =>
+            let i: u32 = 0
+            for one in starters() { v.li { v => draw_row(one, .CookStarter(i), mut v) }; i += 1 }
+        }
+    }
+}
