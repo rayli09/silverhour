@@ -1,6 +1,6 @@
 # Silverhour
 
-Film filters for your photos, written in [Blood](https://github.com/anomalyco/blood). Import photos, pick a film, adjust it, export. Everything runs in the browser and nothing is uploaded.
+Film filters for your photos, written in [Blood](https://github.com/anomalyco/blood). Import photos, pick a film, adjust it, export. Everything runs in the browser and nothing is uploaded. No photo at hand? The start screen has six to try.
 
 > Early days: tested in Chromium only. A Mac app is planned after the web app.
 
@@ -50,4 +50,4 @@ To run the browser tests: `cd web/test && npm install && npx playwright install 
 
 ## License
 
-[MIT](LICENSE). See [NOTICES.md](NOTICES.md) for the typeface and film names.
+[MIT](LICENSE). See [NOTICES.md](NOTICES.md) for the sample photos, the typeface and film names.

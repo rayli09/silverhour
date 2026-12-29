@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const shots = process.env.SHOTS;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 
 const server = createServer((request, response) => {
   const path = join(dist, normalize(new URL(request.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
@@ -117,10 +117,11 @@ try {
   await settled(page);
   const press = await look(page);
   assert.ok(Math.max(...press) - Math.min(...press) <= 2, `Press has colour: ${press}`);
+  assert.ok(!(await page.isVisible('#s-contrast')), 'the fine controls start closed');
   await page.locator('#s-exposure').fill('1');
   await settled(page);
   assert.ok((await look(page))[0] > press[0] + 10);
-  assert.equal(await page.inputValue('[data-key=exposure] .value'), '+1.00');
+  assert.equal(await page.getAttribute('#s-exposure', 'aria-valuetext'), '+50');
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await settled(page);
@@ -128,6 +129,7 @@ try {
   await page.click('#redo');
   await settled(page);
   assert.deepEqual(await look(page), press);
+  await page.click('#fine summary');
   await page.fill('[data-key=contrast] .value', '40');
   await page.keyboard.press('Enter');
   await settled(page);
@@ -135,6 +137,14 @@ try {
   await page.dblclick('[data-key=contrast] label');
   await settled(page);
   assert.equal(await page.inputValue('#s-contrast'), '0');
+
+  // Start over takes back everything but the filter.
+  await page.locator('#s-warmth').fill('0.5');
+  await page.click('[data-frame="1"]');
+  await page.click('#reset');
+  await settled(page);
+  assert.deepEqual(await look(page), press);
+  assert.ok(!(await page.isVisible('#reset')));
 
   // The instant camera brings its white card, and takes it away again.
   await page.click('[data-filter=sunporch]');
@@ -145,8 +155,7 @@ try {
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('.filter img')].filter((i) => i.naturalWidth).length), 5);
 
   // Holding compare shows the photo as it came.
-  const box = await page.locator('#compare').boundingBox();
-  await page.mouse.move(box.x + 9, box.y + 9);
+  await page.hover('#compare');
   await page.mouse.down();
   await settled(page);
   assert.ok(await page.isVisible('#badge'));
@@ -177,13 +186,20 @@ try {
   assert.equal(await page.locator('.shot').count(), 0);
 
   const phone = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await phone.setInputFiles('#file', await scene(phone, 'a.png', 900, 1200));
+  // A sample opens with one tap, in its own filter.
+  await phone.waitForFunction(() => document.querySelectorAll('.sample[data-hung]').length === 6);
+  await phone.tap('[data-sample=rome]');
   await phone.waitForSelector('body[data-view=edit]');
   await settled(phone);
   if (shots) await phone.screenshot({ path: join(shots, 'phone.png') });
-  await phone.tap('#tabs [data-tab=film]');
-  assert.ok(await phone.isVisible('#s-grain'));
-  assert.ok(!(await phone.isVisible('#s-exposure')));
+  assert.equal(await phone.getAttribute('[data-filter=press]', 'aria-pressed'), 'true');
+  await phone.tap('#tabs [data-tab=adjust]');
+  assert.ok(await phone.isVisible('#s-exposure'));
+  assert.ok(!(await phone.isVisible('.choices')));
+  await phone.tap('#tabs [data-tab=frame]');
+  await phone.tap('.date .check');
+  assert.equal(await phone.inputValue('#day'), '2013-08-25');
+  await settled(phone);
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390);
 
   assert.deepEqual(problems, []);

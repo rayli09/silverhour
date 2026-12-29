@@ -6,15 +6,28 @@ const PREVIEW = Math.min(2560, Math.max(1600, Math.round(Math.max(screen.width, 
 const THUMB = 240;
 const EFFECTS = ['grain', 'grainSize', 'halation', 'mist', 'vignette'];
 
-/** Every slider: its section, name, lowest and highest value, and how it reads. */
-const SECTIONS = [
-  { title: 'Light', tab: 'light', sliders: [
-    ['exposure', 'Exposure', -2, 2, 'stops'], ['contrast', 'Contrast', -1, 1], ['highlights', 'Highlights', -1, 1], ['shadows', 'Shadows', -1, 1], ['fade', 'Fade', 0, 1]] },
-  { title: 'Color', tab: 'light', sliders: [['warmth', 'Warmth', -1, 1], ['tint', 'Tint', -1, 1], ['saturation', 'Saturation', -1, 1]] },
-  { title: 'Film', tab: 'film', sliders: [
-    ['strength', 'Strength', 0, 1], ['grain', 'Grain', 0, 1], ['grainSize', 'Grain size', 0, 1], ['halation', 'Halation', 0, 1], ['mist', 'Mist', 0, 1], ['vignette', 'Vignette', -1, 1]] },
+/** The three sliders everyone sees: key, name, lowest and highest value, what its two ends do. */
+const SIMPLE = [
+  ['strength', 'Filter', 0, 1, 'Less', 'More'],
+  ['exposure', 'Brightness', -2, 2, 'Darker', 'Brighter'],
+  ['warmth', 'Color', -1, 1, 'Cooler', 'Warmer'],
 ];
-const RANGE = Object.fromEntries(SECTIONS.flatMap((s) => s.sliders.map(([key, , low, high, unit]) => [key, { low, high, unit }])));
+/** The rest, behind "Fine-tune". */
+const FINE = [
+  ['contrast', 'Contrast', -1, 1], ['highlights', 'Highlights', -1, 1], ['shadows', 'Shadows', -1, 1], ['fade', 'Fade', 0, 1],
+  ['saturation', 'Vividness', -1, 1], ['tint', 'Tint', -1, 1],
+  ['grain', 'Grain', 0, 1], ['grainSize', 'Grain size', 0, 1], ['halation', 'Glow', 0, 1], ['mist', 'Mist', 0, 1], ['vignette', 'Dark corners', -1, 1],
+];
+/** Photos to try, each opened with the filter that suits it. `taken` is when the shutter went. */
+const SAMPLES = [
+  { id: 'montmartre', place: 'Montmartre, Paris', filter: 'marigold', taken: '2019-09-30' },
+  { id: 'karystos', place: 'Karystos, Greece', filter: 'celadon', taken: '2016-07-18' },
+  { id: 'bernina', place: 'Bernina Pass, Switzerland', filter: 'chrome', taken: '2007-03-21' },
+  { id: 'viborg', place: 'Viborg, Denmark', filter: 'sunporch', taken: '2017-04-15' },
+  { id: 'rome', place: 'Tiber, Rome', filter: 'press', taken: '2013-08-25' },
+  { id: 'seine', place: 'Pont Royal, Paris', filter: 'marigold', taken: '2020-07-10' },
+];
+const RANGE = Object.fromEntries([...SIMPLE, ...FINE].map(([key, , low, high]) => [key, { low, high }]));
 
 /** Asks a darkroom worker to do a job. */
 function hire() {
@@ -132,11 +145,10 @@ async function draw(photo) {
   $('badge').hidden = !plain;
   place();
 
-  // The tray and the histogram want a small copy.
+  // The tray wants a small copy.
   small.setPhoto(photo.thumb);
   small.setTable(table);
   small.draw({ ...fx, grain: 0 }, mono, smallCell);
-  histogram(small);
   if (!plain) copy(small.canvas, photo.icon);
   if (photo.sampled !== photo.turned) await samples(photo);
 }
@@ -163,26 +175,6 @@ async function samples(photo) {
   photo.sampled = photo.turned;
 }
 
-function histogram({ gl, photo: { width, height } }) {
-  const pixels = new Uint8Array(width * height * 4), counts = [0, 1, 2].map(() => new Float32Array(64));
-  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  for (let i = 0; i < pixels.length; i += 4) for (let c = 0; c < 3; c++) counts[c][pixels[i + c] >> 2]++;
-  const canvas = $('histogram'), c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
-  // The two ends often hold a spike that would flatten the rest.
-  const top = Math.max(1, ...counts.flatMap((n) => [...n.subarray(1, 63)])) * 1.08;
-  c.clearRect(0, 0, w, h);
-  c.globalCompositeOperation = 'lighter';
-  ['#5e2420', '#205026', '#243a66'].forEach((colour, k) => {
-    c.beginPath();
-    c.moveTo(0, h);
-    counts[k].forEach((n, i) => c.lineTo(i / 63 * w, h - Math.min(1, n / top) * (h - 8)));
-    c.lineTo(w, h);
-    c.fillStyle = colour;
-    c.fill();
-  });
-  c.globalCompositeOperation = 'source-over';
-}
-
 // The photo on screen, whole or close up
 
 const zoom = { near: false, x: .5, y: .5 };
@@ -190,7 +182,9 @@ function place() {
   if (!now?.preview) return;
   const { width: pw, height: ph } = now.preview, frame = frames[comparing ? 0 : now.edit.frame], short = Math.min(pw, ph);
   const side = frame.side * short, w = pw + side * 2, h = ph + side + frame.bottom * short;
-  const { clientWidth: sw, clientHeight: sh } = $('stage'), gap = sw < 700 ? 12 : 28;
+  const { clientWidth: sw, clientHeight: high } = $('stage'), gap = sw < 700 ? 12 : 28;
+  // The button under the photo gets its own strip, unless the photo is close up.
+  const sh = zoom.near ? high : high - 44;
   const fit = Math.min((sw - gap * 2) / w, (sh - gap * 2) / h);
   const scale = zoom.near ? Math.max(1 / devicePixelRatio, fit * 2) : fit;
   const spot = (room, size, at) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, room / 2 - size * at)));
@@ -239,17 +233,18 @@ const make = (tag, props = {}, ...children) => {
 const sliders = {};
 
 function reads(key, value) {
-  if (RANGE[key].unit === 'stops') return `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
-  const n = Math.round(value * 100);
+  const n = Math.round(value / RANGE[key].high * 100);
   return `${n > 0 && RANGE[key].low < 0 ? '+' : ''}${n}`;
 }
 const home = (key) => defaults(filters[now.edit.filter])[key];
 
-function slider(key, label, low, high) {
+function slider(key, label, low, high, less, more) {
   const range = make('input', { type: 'range', id: `s-${key}`, min: low, max: high, step: .01 });
   const value = make('input', { className: 'value', inputMode: 'decimal' });
   value.setAttribute('aria-label', `${label}, value`);
-  const row = make('div', { className: 'slider' }, make('label', { htmlFor: range.id, textContent: label, title: 'Double-click to reset' }), range, value);
+  const name = make('label', { htmlFor: range.id, textContent: label, title: 'Double-click to reset' });
+  const row = make('div', { className: less ? 'slider simple' : 'slider' }, name, range, value);
+  if (less) row.append(make('span', { textContent: less }), make('span', { textContent: more }));
   row.dataset.key = key;
   let run = 0;
   range.addEventListener('pointerdown', () => { run++; });
@@ -261,7 +256,7 @@ function slider(key, label, low, high) {
   range.addEventListener('change', () => { run++; });
   for (const node of [row.firstChild, range]) node.addEventListener('dblclick', () => tweak(key, home(key)));
   value.addEventListener('change', () => {
-    const typed = Number.parseFloat(value.value.replace(',', '.').replace('−', '-')) / (RANGE[key].unit ? 1 : 100);
+    const typed = Number.parseFloat(value.value.replace(',', '.').replace('−', '-')) / 100 * high;
     if (Number.isFinite(typed)) tweak(key, Math.min(high, Math.max(low, typed)));
     controls(now);
   });
@@ -282,14 +277,17 @@ function build() {
     $('filters').append(button);
   });
 
-  for (const { title, tab, sliders: list } of SECTIONS) {
-    const reset = make('button', { className: 'reset', textContent: 'Reset', hidden: true });
-    reset.addEventListener('click', () => change({ tweaks: { ...now.edit.tweaks, ...Object.fromEntries(list.map(([key]) => [key, home(key)])) } }));
-    const section = make('section', { className: 'section' }, make('header', {}, make('h2', { textContent: title }), reset), ...list.map((s) => slider(...s)));
+  const part = (tab, ...children) => {
+    const section = make('section', { className: 'section' }, ...children);
     section.dataset.tab = tab;
-    $('sections').append(section);
-    list.reset = reset;
-  }
+    $('panel').append(section);
+  };
+  const fine = make('details', { id: 'fine' }, make('summary', { textContent: 'Fine-tune' }), ...FINE.map((s) => slider(...s)));
+  const reset = make('button', { id: 'reset', textContent: 'Start over' });
+  reset.addEventListener('click', () => {
+    const { filter, turns } = now.edit;
+    change({ tweaks: defaults(filters[filter]), frame: filters[filter].frame, day: 0, turns });
+  });
 
   const choices = make('div', { className: 'choices' });
   ['None', 'White', 'Black', 'Instant'].forEach((name, i) => {
@@ -302,10 +300,9 @@ function build() {
   day.setAttribute('aria-label', 'Date to print');
   dated.addEventListener('change', () => change({ day: dated.checked ? now.taken : 0 }));
   day.addEventListener('change', () => { if (day.value) { now.taken = Number(day.value.replaceAll('-', '')); change({ day: now.taken }); } });
-  const finish = make('section', { className: 'section' }, make('header', {}, make('h2', { textContent: 'Finish' })), choices,
-    make('div', { className: 'date' }, make('label', { className: 'check' }, dated, 'Print the date'), day));
-  finish.dataset.tab = 'finish';
-  $('sections').append(finish);
+  part('adjust', ...SIMPLE.map((s) => slider(...s)));
+  part('frame', make('h2', { textContent: 'Frame' }), choices, make('div', { className: 'date' }, make('label', { className: 'check' }, dated, 'Date stamp'), day));
+  part('adjust', fine, reset);
 }
 
 /** Makes every control show `photo`'s edit. */
@@ -314,8 +311,8 @@ function controls(photo) {
   filters.forEach((f, i) => f.button.setAttribute('aria-pressed', i === filter));
   for (const [key, { row, range, value }] of Object.entries(sliders)) {
     const { low, high } = RANGE[key], at = (v) => (v - low) / (high - low), v = tweaks[key], from = at(low < 0 ? 0 : low), to = at(v);
-    // The thumb is 8px wide and stays inside the track, so the fill allows for that.
-    const edge = (t) => `calc(4px + (100% - 8px) * ${t})`;
+    // The thumb stays inside the track, so the fill allows for that.
+    const edge = (t) => `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${t})`;
     range.value = v;
     range.setAttribute('aria-valuetext', reads(key, v));
     range.style.setProperty('--from', from === 0 ? '0%' : edge(Math.min(from, to)));
@@ -323,26 +320,25 @@ function controls(photo) {
     if (document.activeElement !== value) value.value = reads(key, v);
     row.classList.toggle('changed', v !== start[key]);
   }
-  for (const { sliders: list } of SECTIONS) list.reset.hidden = list.every(([key]) => tweaks[key] === start[key]);
+  $('reset').hidden = same(tweaks, start) && frame === filters[filter].frame && day === 0;
   for (const b of document.querySelectorAll('[data-frame]')) b.setAttribute('aria-pressed', Number(b.dataset.frame) === frame);
   $('dated').checked = day > 0;
   $('day').hidden = day === 0;
   $('day').value = String(day || photo.taken).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
   $('undo').disabled = !photo.past.length;
-  $('redo').disabled = !photo.future.length;
-  $('about').textContent = `${filters[filter].note}${photo.preview ? ` · ${photo.preview.full.join(' × ')}` : ''}`;
+  $('redo').hidden = !photo.future.length;
   for (const p of photos) p.tab.setAttribute('aria-selected', p === photo);
 }
 
 // Photos
 
-async function add(files) {
+async function add(files, look = null) {
   const first = photos.length === 0;
   let opened = 0;
   for (const file of files) {
     const photo = {
       file, taken: dayOf(file.lastModified || Date.now()), past: [], future: [], run: null, icon: make('canvas', { width: 96, height: 96 }),
-      edit: { filter: first ? 1 : (now?.edit.filter ?? 1), tweaks: null, day: 0, frame: 0, turns: 0 },
+      edit: { filter: look ?? (first ? 1 : (now?.edit.filter ?? 1)), tweaks: null, day: 0, frame: 0, turns: 0 },
     };
     photo.edit.tweaks = defaults(filters[photo.edit.filter]);
     photo.edit.frame = filters[photo.edit.filter].frame;
@@ -359,6 +355,37 @@ async function add(files) {
     copy(await createImageBitmap(new ImageData(new Uint8ClampedArray(photo.thumb.pixels), photo.thumb.width, photo.thumb.height)), photo.icon);
     if (opened === 1) show(photo);
     tray();
+  }
+}
+/** Opens one of the sample photos, already in its filter. */
+async function trySample({ id, place, filter, taken }) {
+  try {
+    const answer = await fetch(`samples/${id}.jpg`);
+    if (!answer.ok) throw new Error();
+    // Noon, so the date is the same in every time zone nearby.
+    await add([new File([await answer.blob()], `${id}.jpg`, { type: 'image/jpeg', lastModified: new Date(`${taken}T12:00`) })], filters.findIndex((f) => f.id === filter));
+  } catch { say(`${place} could not be loaded. Check your connection.`); }
+}
+/** Hangs the samples on the start screen, each developed in its filter. */
+async function hang() {
+  const wall = SAMPLES.map((one) => {
+    const picture = make('canvas', { width: 480, height: 360 }), index = filters.findIndex((f) => f.id === one.filter);
+    const button = make('button', { className: 'sample' }, picture, make('strong', { textContent: one.place }), make('span', { textContent: filters[index].name }));
+    button.dataset.sample = one.id;
+    button.addEventListener('click', async () => { button.disabled = true; await trySample(one); button.disabled = false; });
+    return { ...one, index, picture, button };
+  });
+  $('wall').replaceChildren(...wall.map((one) => one.button));
+  for (const { id, index, picture, button } of wall) {
+    const [photo] = await ask('open', await (await fetch(`samples/${id}-small.webp`)).blob(), 0, [640]);
+    await sample(index);
+    const { mono, effects } = filters[index], cell = await cellOf(photo, effects.grainSize);
+    small.setPhoto(photo);
+    small.setTable(stock[index]);
+    small.draw(effects, mono, cell);
+    const { width: w, height: h } = small.canvas, k = Math.min(w / 4, h / 3);
+    picture.getContext('2d').drawImage(small.canvas, (w - k * 4) / 2, (h - k * 3) / 2, k * 4, k * 3, 0, 0, 480, 360);
+    button.dataset.hung = '';
   }
 }
 /** One photo needs no tray. */
@@ -447,7 +474,7 @@ addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); step(...(e.shiftKey ? ['future', 'past'] : ['past', 'future'])); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); askExport(); return; }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === ' ' && !e.target.matches('button, input')) { e.preventDefault(); compare(true); }
+  if (e.key === ' ' && !e.target.matches('button:not(#compare), input')) { e.preventDefault(); compare(true); }
   if (e.key === 'r') turn();
   if (e.key === 'z') closer();
   if (e.target.matches('input')) return;
@@ -465,6 +492,7 @@ try {
   small = new Film(document.createElement('canvas'), about.tile);
   build();
   document.body.dataset.ready = '';
+  hang().catch(() => { $('wall').hidden = true; });
 } catch (error) {
   $('empty').replaceChildren(make('h2', { textContent: 'Silverhour could not start' }), make('p', { textContent: error.message }));
 }

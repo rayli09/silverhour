@@ -13,13 +13,12 @@
 <header>
   <h1>Silverhour</h1>
   <div class="tools" role="toolbar" aria-label="Photo">
-    <button id="add" class="icon" title="Add photos"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg></button>
-    <button id="turn" class="icon" title="Rotate (R)"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.7-4M14.5 2.8v3.6h-3.6"/></svg></button>
-    <button id="undo" class="icon" title="Undo (Ctrl or ⌘ Z)"><svg viewBox="0 0 20 20"><path d="M7.5 4 4 7.5 7.5 11M4.5 7.5H12a4 4 0 0 1 0 8H8"/></svg></button>
-    <button id="redo" class="icon" title="Redo (Shift with undo)"><svg viewBox="0 0 20 20"><path d="M12.5 4 16 7.5 12.5 11M15.5 7.5H8a4 4 0 0 0 0 8h4"/></svg></button>
-    <button id="compare" class="icon" title="Hold to see the original (Space)"><svg viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="11" rx="1.5"/><path d="M10 4.5v11"/><path d="M10 5h5.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H10z" fill="currentColor" stroke="none"/></svg></button>
+    <button id="add" class="tool"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg><span>Add</span></button>
+    <button id="turn" class="tool" title="R"><svg viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.7-4M14.5 2.8v3.6h-3.6"/></svg><span>Rotate</span></button>
+    <button id="undo" class="tool" title="Ctrl or ⌘ Z"><svg viewBox="0 0 20 20"><path d="M7.5 4 4 7.5 7.5 11M4.5 7.5H12a4 4 0 0 1 0 8H8"/></svg><span>Undo</span></button>
+    <button id="redo" class="tool" title="Shift with undo" hidden><svg viewBox="0 0 20 20"><path d="M12.5 4 16 7.5 12.5 11M15.5 7.5H8a4 4 0 0 0 0 8h4"/></svg><span>Redo</span></button>
   </div>
-  <button id="export" class="main" aria-haspopup="dialog">Export</button>
+  <button id="export" class="main" aria-haspopup="dialog">Save</button>
 </header>
 
 <main>
@@ -28,34 +27,34 @@
   <section id="stage" aria-label="Photo">
     <div id="card"><canvas id="view" role="img" aria-label="Your photo with the filter"></canvas></div>
     <div id="empty">
-      <h2>Drop a photo here</h2>
-      <p>Pick a film, adjust it, save it. Your photos stay on this device.</p>
-      <button id="choose" class="main">Choose photos</button>
+      <div class="start">
+        <h2>Start with a photo</h2>
+        <p>It never leaves this device.</p>
+        <button id="choose" class="main">Choose photos</button>
+      </div>
+      <h3>Or try one of these</h3>
+      <div id="wall"></div>
     </div>
     <p id="badge" hidden>Original</p>
+    <button id="compare" title="Space">Hold to see the original</button>
   </section>
 
   <footer id="foot">
     <div id="tray" role="listbox" aria-label="Your photos"></div>
-    <p id="about"></p>
   </footer>
 
-  <aside id="panel" aria-label="Adjustments">
-    <canvas id="histogram" width="592" height="144" aria-hidden="true"></canvas>
-    <div id="sections"></div>
-  </aside>
+  <aside id="panel" aria-label="Adjustments"></aside>
 
   <div id="tabs" role="tablist">
     <button role="tab" data-tab="filters" aria-selected="true">Filters</button>
-    <button role="tab" data-tab="light" aria-selected="false">Light</button>
-    <button role="tab" data-tab="film" aria-selected="false">Film</button>
-    <button role="tab" data-tab="finish" aria-selected="false">Finish</button>
+    <button role="tab" data-tab="adjust" aria-selected="false">Adjust</button>
+    <button role="tab" data-tab="frame" aria-selected="false">Frame</button>
   </div>
 </main>
 
 <dialog id="save" aria-labelledby="save-title">
   <form method="dialog">
-    <h2 id="save-title">Export</h2>
+    <h2 id="save-title">Save photo</h2>
     <fieldset id="sizes"><legend>Size</legend></fieldset>
     <label id="every" class="check" hidden><input type="checkbox" name="every"><span></span></label>
     <p id="save-note" role="status"></p>
