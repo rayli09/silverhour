@@ -51,17 +51,17 @@ pub fn range_of(tweak: u64) -> (i32, i32) {
     (-100, 100)
 }
 
-/// A photo to try, opened with the camera and the film that suit it. `taken` is when the shutter went.
-pub struct Sample { pub id: str, pub place: str, pub camera: u32, pub film: u32, pub taken: u32 }
+/// A recipe and the photo that shows it: a camera with a film in it. `taken` is when the shutter went.
+pub struct Sample { pub id: str, pub recipe: str, pub place: str, pub camera: u32, pub film: u32, pub taken: u32 }
 
 pub fn samples() -> [Sample; 6] {
     [
-        Sample { id: "montmartre", place: "Montmartre, Paris", camera: 4, film: 7, taken: 20190930 }
-        Sample { id: "karystos", place: "Karystos, Greece", camera: 5, film: 5, taken: 20160718 }
-        Sample { id: "bernina", place: "Bernina Pass, Switzerland", camera: 2, film: 6, taken: 20070321 }
-        Sample { id: "viborg", place: "Viborg, Denmark", camera: 7, film: 14, taken: 20170415 }
-        Sample { id: "rome", place: "Tiber, Rome", camera: 6, film: 8, taken: 20130825 }
-        Sample { id: "seine", place: "Pont Royal, Paris", camera: 1, film: 1, taken: 20200710 }
+        Sample { id: "montmartre", recipe: "Paris after dark", place: "Montmartre, Paris", camera: 4, film: 7, taken: 20190930 }
+        Sample { id: "karystos", recipe: "Greek summer", place: "Karystos, Greece", camera: 5, film: 5, taken: 20160718 }
+        Sample { id: "bernina", recipe: "Alpine slides", place: "Bernina Pass, Switzerland", camera: 2, film: 6, taken: 20070321 }
+        Sample { id: "viborg", recipe: "Street party", place: "Viborg, Denmark", camera: 7, film: 14, taken: 20170415 }
+        Sample { id: "rome", recipe: "Roman evening", place: "Tiber, Rome", camera: 6, film: 8, taken: 20130825 }
+        Sample { id: "seine", recipe: "Golden hour postcard", place: "Pont Royal, Paris", camera: 1, film: 1, taken: 20200710 }
     ]
 }
 
@@ -297,15 +297,16 @@ pub fn place(s: State) -> Option<(Place, silverhour.Frame)> {
     let w = pw + side * 2.0
     let h = ph + side + edges[1].to_f64() * short
     let gap: f64 = if s.stage.width < 700.0 { if s.cropping is .Some(_) { 20.0 } else { 12.0 } } else { 28.0 }
-    // The button under the photo gets its own strip, unless the photo is close up.
-    let high = if s.near { s.stage.height } else { s.stage.height - 44.0 }
+    // The recipe over the photo and the button under it get their own strips, unless the photo is close up.
+    let top: f64 = if s.near || s.cropping is .Some(_) { 0.0 } else { 36.0 }
+    let high = if s.near { s.stage.height } else { s.stage.height - 44.0 - top }
     // A tilted photo needs more room.
     let (wide, tall) = if shown.view == .Whole { needs(Box { x: 0.0, y: 0.0, width: w, height: h }, s.photos[i].edit.crop.tilt) } else { (w, h) }
     let fit = std.f64.min((s.stage.width - gap * 2.0) / wide, (high - gap * 2.0) / tall)
     if fit <= 0.0 { return .None }
     let scale = if s.near { std.f64.max(1.0 / s.stage.dpr, fit * 2.0) } else { fit }
     .Some((Place {
-        x: spot(s.stage.width, w * scale, s.spot_x), y: spot(high, h * scale, s.spot_y), width: w * scale, height: h * scale,
+        x: spot(s.stage.width, w * scale, s.spot_x), y: top + spot(high, h * scale, s.spot_y), width: w * scale, height: h * scale,
         side: side * scale, inner_width: pw * scale, inner_height: ph * scale
     }, frame))
 }

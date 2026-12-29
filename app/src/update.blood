@@ -31,6 +31,7 @@ pub enum Msg {
     Open(u32)
     Remove(u32)
     Try(u32)
+    Use(u32)
     CompareStart
     CompareEnd
     CompareFocus
@@ -335,6 +336,8 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
             s.trying = .Some(i)
             send(mut c, "sample", "${one.id}\n${one.camera} ${one.film}\n${one.taken}\n${one.place}")
         }
+        // Asks for photos to open with the recipe of a sample.
+        .Use(i) => { let one = samples()[i.to_u64()]; send(mut c, "choose", "${one.camera} ${one.film}"); return false }
         .CompareStart => {
             let p = web.PointerEvent.parse(ev.value)
             c.pointer_capture_sel("#compare", p.pointer_id, true)

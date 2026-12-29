@@ -51,3 +51,7 @@ Light comes up in a quarter of a second when something is picked. Nothing else m
 ## Grain
 
 `art/grain.py` draws `web/site/grain.webp`, a small tile that repeats. Dark specks are stronger than light ones, so it shows in the light and stays faint on the panels. It uses no blending, which is slow on phones.
+
+## Recipes
+
+What Silverhour makes is a recipe: an old camera and the film inside it, then what was changed by hand. Always write one the same way, `Leica M + Kodachrome 64`, with the changes after it. On the start screen each recipe is a card that shows the photo before and after, the camera, the film, and one button to use it.

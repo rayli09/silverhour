@@ -15,6 +15,10 @@ fn middle(photo: image.Image) -> silverhour.Picture {
     silverhour.Picture { pixels, width, height }
 }
 
+fn jpeg(move picture: silverhour.Picture) -> Vec<u8> fails { image.Error } {
+    image.jpeg_encode(image.Image { w: picture.width.to_u32(), h: picture.height.to_u32(), pixels: picture.pixels }, JPEG_QUALITY)?
+}
+
 fn develop(photo: image.Image, one: silverhour_app.Sample) -> Vec<u8> fails { silverhour.DevelopError, image.Error } {
     let picture = middle(photo)
     let stock = silverhour.stock_of(one.film)
@@ -26,7 +30,7 @@ fn develop(photo: image.Image, one: silverhour_app.Sample) -> Vec<u8> fails { si
     let all = silverhour.cameras()
     let effects = silverhour.effects_of(all[one.camera.to_u64()], one.film)
     silverhour.develop(mut picture.pixels, picture.width, picture.height, silverhour.Recipe { table, effects, mono, date: .None })?
-    image.jpeg_encode(image.Image { w: picture.width.to_u32(), h: picture.height.to_u32(), pixels: picture.pixels }, JPEG_QUALITY)?
+    jpeg(move picture)?
 }
 
 /// Prints the first screen as HTML. Takes the folder of small sample photos and the one to write the developed ones to.
@@ -35,6 +39,7 @@ pub fn main() fails { std.sys.IoError, silverhour.DevelopError, image.Error } {
         let folders = std.os.args()
         for one in silverhour_app.samples() {
             let photo = image.decode(std.sys.Fs.read("${folders[0]}/${one.id}.webp")?, image.Caps.default())?
+            std.sys.Fs.write("${folders[1]}/${one.id}-plain.jpg", jpeg(move middle(photo))?)?
             std.sys.Fs.write("${folders[1]}/${one.id}-film.jpg", develop(photo, one)?)?
         }
         std.sys.Stdio.write_out(silverhour_app.first_page())?

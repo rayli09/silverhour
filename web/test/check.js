@@ -274,7 +274,7 @@ try {
 
   const phone = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // A sample opens with one tap, in its own camera.
-  await phone.waitForFunction(() => [...document.querySelectorAll('.sample img')].filter((i) => i.naturalWidth).length === 6);
+  await phone.waitForFunction(() => [...document.querySelectorAll('.recipe:first-child img')].filter((i) => i.naturalWidth).length === 4);
   await phone.tap('[data-sample=rome]');
   await phone.waitForSelector('body[data-view=edit]');
   await settled(phone);
@@ -300,6 +300,22 @@ try {
   assert.ok(await phone.isVisible('#cropped') && !(await phone.isVisible('#films')));
   await phone.tap('#cropped');
   await settled(phone);
+
+  // A recipe card opens my own photo in its camera and film, and the next photo chosen the usual way isn't bound to it.
+  const mine = await visit({ viewport: { width: 1440, height: 900 } });
+  const [chooser] = await Promise.all([mine.waitForEvent('filechooser'), mine.click('.recipe:first-child .use')]);
+  await chooser.setFiles(await scene(mine, 'mine.png', 900, 600));
+  await mine.waitForSelector('body[data-view=edit]');
+  await settled(mine);
+  assert.equal(await mine.innerText('#recipe'), 'Contax T2 + Vision3 500T');
+  await mine.locator('#s-exposure').fill('1');
+  await mine.waitForFunction(() => document.getElementById('recipe').textContent === 'Contax T2 + Vision3 500TBrightness +50');
+  await mine.click('[data-camera=gr]');
+  const [again] = await Promise.all([mine.waitForEvent('filechooser'), mine.click('#add')]);
+  await again.setFiles(await scene(mine, 'next.png', 600, 900));
+  await mine.waitForSelector('.shot:nth-child(2)');
+  await settled(mine);
+  assert.equal(await mine.innerText('#recipe'), 'Ricoh GR + Tri-X 400');
 
   // An iPhone shares the photo, so it can go to Photos. If that needs a fresh press, the button asks for one.
   const iphone = await browser.newPage({ ...browsers.devices['iPhone 15'], defaultBrowserType: undefined });

@@ -49,6 +49,23 @@ pub fn dashed(day: u32) -> str {
     "${text[0u64..4u64]}-${text[4u64..6u64]}-${text[6u64..8u64]}"
 }
 
+/// The recipe of an edit in words: the camera with its film, then what was changed by hand.
+pub fn recipe_of(e: Edit) -> (str, str) {
+    let camera = silverhour.cameras()[e.camera.to_u64()]
+    let name = if e.camera == 0 { "No recipe" } else { "${camera.maker} ${camera.name} + ${silverhour.films()[e.film.to_u64()].name}" }
+    let home = tweaks_of(e.camera, e.film)
+    let changes = ""
+    let all: Vec<Slider> = []
+    for one in simple() { all.push(one.clone()) }
+    for one in fine() { all.push(one.clone()) }
+    for one in all {
+        if e.tweaks[one.tweak] == home[one.tweak] { continue }
+        let comma = if changes.is_empty() { "" } else { ", " }
+        changes = "$changes$comma${one.label} ${reads(e.tweaks[one.tweak].to_i32(), one.low, one.high)}"
+    }
+    (name, changes)
+}
+
 pub fn draw(s: State, mut v: web.View<Msg>) {
     draw_header(s, mut v)
     v.main_el { v =>
@@ -217,6 +234,13 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
         }
         draw_start(s, mut v)
         let plain = match s.shown { .Some(shown) => shown.view == .Original, .None => false }
+        v.p { v =>
+            v.id("recipe")
+            v.hidden(plain || s.near || s.cropping is .Some(_))
+            let (name, changes) = recipe_of(s.edit())
+            v.strong { v => v.text(name) }
+            if !changes.is_empty() { v.span { v => v.text(changes) } }
+        }
         v.p { v => v.id("badge"); v.hidden(!plain); v.text("Original") }
         v.button { v =>
             v.id("compare")
@@ -324,8 +348,11 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
         }
         v.div { v =>
             v.class("start")
-            v.h2 { v => v.text("Start with a photo") }
-            v.p { v => v.text("It never leaves this device.") }
+            v.h2 { v => v.text("Vintage film recipes for your photos") }
+            v.p { v =>
+                v.span { v => v.text("A recipe is an old camera and the film inside it. ") }
+                v.span { v => v.text("Your photos never leave this device.") }
+            }
             v.button { v =>
                 v.id("choose")
                 v.class("main")
@@ -333,29 +360,53 @@ fn draw_start(s: State, mut v: web.View<Msg>) {
                 v.text("Choose photos")
             }
         }
-        v.h3 { v => v.text("Or try one of these") }
+        v.h3 { v => v.text("Or start from a recipe") }
         v.div { v =>
             v.id("wall")
-            let films = silverhour.films()
-            let all = silverhour.cameras()
             let i: u32 = 0
             for one in samples() {
-                v.button { v =>
-                    v.class("sample")
-                    v.data("sample", one.id)
-                    v.disabled(s.trying == .Some(i))
-                    v.on_click(.Try(i))
-                    v.img("samples/${one.id}-film.jpg", "") { v => v.width_attr("480"); v.height_attr("360"); v.attr("loading", "lazy"); v.attr("fetchpriority", "low") }
-                    v.strong { v => v.text(one.place) }
-                    v.span { v => 
-                        if s.trying == .Some(i) { v.text("Opening…"); return }
-                        let camera = all[one.camera.to_u64()]
-                        let film = films[one.film.to_u64()]
-                        v.text("${camera.maker} ${camera.name}, ${film.name}")
-                     }
-                }
+                draw_recipe(one, i, s.trying == .Some(i), mut v)
                 i += 1
             }
+        }
+    }
+}
+
+/// A recipe card: the photo without and with it, the camera, the film, and a way to use it.
+fn draw_recipe(one: Sample, i: u32, opening: bool, mut v: web.View<Msg>) {
+    let camera = silverhour.cameras()[one.camera.to_u64()]
+    let film = silverhour.films()[one.film.to_u64()]
+    v.article { v =>
+        v.class("recipe")
+        v.button { v =>
+            v.class("sample")
+            v.data("sample", one.id)
+            v.title_attr("Open this photo")
+            v.disabled(opening)
+            v.on_click(.Try(i))
+            v.div { v =>
+                v.class("both")
+                for (kind, file) in [("after", "film"), ("before", "plain")] {
+                    v.img("samples/${one.id}-$file.jpg", "") { v => v.class(kind); v.width_attr("480"); v.height_attr("360"); v.attr("loading", "lazy"); v.attr("fetchpriority", "low") }
+                }
+            }
+            v.strong { v => v.text(one.recipe) }
+            v.span { v => v.text(if opening { "Opening…" } else { one.place }) }
+        }
+        v.ul { v =>
+            for (picture, name, note) in [("cameras/${camera.id}", "${camera.maker} ${camera.name}", camera.note.clone()), ("films/${film.id}", film.name.clone(), film.note.clone())] {
+                v.li { v =>
+                    v.img("$picture.webp", "") { v => v.attr("loading", "lazy"); v.attr("fetchpriority", "low") }
+                    v.div { v => v.strong { v => v.text(name) }; v.span { v => v.text(note) } }
+                }
+            }
+        }
+        v.button { v =>
+            v.class("use")
+            v.data("look", "${one.camera} ${one.film}")
+            v.aria_label("Use ${one.recipe} on my photo")
+            v.on_click(.Use(i))
+            v.text("Use on my photo")
         }
     }
 }

@@ -242,3 +242,28 @@ test "saving on an iPhone waits for a press to share" {
     let _ = act(mut s, .SaveSize(1), "")
     assert act(mut s, .Save, "").contains("save\n3000")
 }
+
+test "a recipe names the camera, the film and what was changed" {
+    let s = with_photo()
+    let (name, changes) = silverhour_app.recipe_of(s.edit())
+    assert name == "Kodak Instamatic + Gold 200"
+    assert changes == ""
+    let _ = act(mut s, .Slide(1), "0.4")
+    let _ = act(mut s, .Slide(9), "0.8")
+    let (_, changed) = silverhour_app.recipe_of(s.edit())
+    assert changed == "Brightness +20, Grain 80"
+}
+
+test "every sample shows a film its camera takes" {
+    for one in silverhour_app.samples() {
+        let films = silverhour.cameras()[one.camera.to_u64()].films
+        let found = false
+        for f in films { if f == one.film { found = true } }
+        assert found
+    }
+}
+
+test "a recipe card asks for photos with its camera and film" {
+    let s = silverhour_app.State.new()
+    assert act(mut s, .Use(0), "").contains("choose\n4 7")
+}

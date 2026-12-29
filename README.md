@@ -2,7 +2,7 @@
 
 # Silverhour
 
-Make your photos look like they came from an old camera. It runs in your browser, and your photos never leave your device.
+Vintage film recipes for your photos: pick an old camera, load a film. It runs in your browser, and your photos never leave your device.
 
 **[Open Silverhour](https://silverhour.rdotli.workers.dev)**
 
