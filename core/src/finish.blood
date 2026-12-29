@@ -1,4 +1,4 @@
-/// What a camera does after the film is developed: the date in the corner and the white instant frame.
+/// The date in the corner, and the card around the photo.
 namespace silverhour
 
 @derive(Copy, Eq, Show)
@@ -17,6 +17,8 @@ const SEGMENTS: [[f32; 4]; 7] = [
 /// How far one digit is from the next, and how much wider the gap between two numbers is, in digit heights.
 const STEP: f32 = 0.78
 const GAP: f32 = 0.42
+/// How long the whole date is, in digit heights.
+const WIDE: f32 = STEP * 5.0 + GAP * 2.0 + 0.5
 
 fn distance(px: f32, py: f32, s: [f32; 4]) -> f32 {
     let dx = s[2] - s[0]
@@ -27,69 +29,95 @@ fn distance(px: f32, py: f32, s: [f32; 4]) -> f32 {
     std.f32.sqrt(x * x + y * y)
 }
 
-/// Burns `date` into the lower right corner as `YY MM DD`, in the orange of a date-back camera.
-pub fn stamp_date(mut pixels: [u8], width: u64, height: u64, date: Date) fails { DevelopError } {
-    let expected = width * height * 4
-    if pixels.len() != expected { fail DevelopError.WrongSize { expected, found: pixels.len() } }
-    let size = std.num.min<u64>(width, height).to_f32() / 26.0
-    if size < 4.0 { return }
-    let digits: [u32; 6] = [
-        date.year / 10 % 10, date.year % 10, date.month / 10 % 10, date.month % 10, date.day / 10 % 10, date.day % 10
+/// The date in the lower right corner, as light on the film: `YY MM DD`, like a date-back camera.
+@derive(Copy)
+pub struct Stamp { left: f32, top: f32, size: f32, digits: [u32; 6] }
+
+/// No stamp fits a very small photo.
+pub fn Stamp.of(width: u64, height: u64, date: Date) -> Option<Stamp> {
+    let size = std.num.min<u64>(width, height).to_f32() / 30.0
+    let left = width.to_f32() - WIDE * size - size * 1.6
+    if size < 4.0 || left < size { return .None }
+    .Some(Stamp {
+        left, top: height.to_f32() - size * 2.6, size
+        digits: [date.year / 10 % 10, date.year % 10, date.month / 10 % 10, date.month % 10, date.day / 10 % 10, date.day % 10]
+    })
+}
+
+/// The part of the photo the stamp can reach: left, top, right and bottom.
+pub fn Stamp.reach(stamp: Stamp, width: u64, height: u64) -> [u64; 4] {
+    let around = stamp.size * 0.6
+    [
+        std.num.max<f32>(stamp.left - around, 0.0).to_u64()
+        std.num.max<f32>(stamp.top - around, 0.0).to_u64()
+        std.num.min<u64>((stamp.left + WIDE * stamp.size + around).to_u64() + 1, width)
+        std.num.min<u64>((stamp.top + stamp.size + around).to_u64() + 1, height)
     ]
-    let long = (STEP * 5.0 + GAP * 2.0 + 0.5) * size
-    let left = width.to_f32() - long - size * 1.5
-    let top = height.to_f32() - size * 2.5
-    if left < size { return }
-    for y in (top - size * 0.4).to_u64()..std.num.min<u64>((top + size * 1.4).to_u64(), height) {
-        for x in (left - size * 0.4).to_u64()..std.num.min<u64>((left + long + size * 0.4).to_u64(), width) {
-            let near: f32 = 9.0
-            let v = (y.to_f32() + 0.5 - top) / size
-            for i in 0..6u64 {
-                let u = (x.to_f32() + 0.5 - left) / size - i.to_f32() * STEP - (i / 2).to_f32() * GAP
-                if u < -0.5 || u > 1.0 { continue }
-                for s in 0..7u64 {
-                    if (DIGITS[digits[i].to_u64()] >> s.to_u32()) & 1u32 == 1u32 { near = std.num.min<f32>(near, distance(u, v, SEGMENTS[s])) }
-                }
-            }
-            let edge = std.num.max<f32>(1.0 / size, 0.03)
-            let lit = clamp01((0.07 - near) / edge + 0.5)
-            let halo = clamp01(1.0 - near / 0.36)
-            let light = std.num.max<f32>(lit, halo * halo * 0.35)
-            if light <= 0.0 { continue }
-            let p = (y * width + x) * 4
-            pixels[p] = to_byte(screen(pixels[p].to_f32() / 255.0, light))
-            pixels[p + 1] = to_byte(screen(pixels[p + 1].to_f32() / 255.0, light * 0.45))
-            pixels[p + 2] = to_byte(screen(pixels[p + 2].to_f32() / 255.0, light * 0.1))
+}
+
+/// How brightly the stamp lights the pixel at `(x, y)`, from 0 to 1.
+pub fn Stamp.at(stamp: Stamp, x: u64, y: u64) -> f32 {
+    let v = (y.to_f32() + 0.5 - stamp.top) / stamp.size
+    if v < -0.5 || v > 1.5 { return 0.0 }
+    let across = (x.to_f32() + 0.5 - stamp.left) / stamp.size
+    if across < -0.5 || across > WIDE + 0.5 { return 0.0 }
+    let near: f32 = 9.0
+    for i in 0..6u64 {
+        let u = across - i.to_f32() * STEP - (i / 2).to_f32() * GAP
+        if u < -0.5 || u > 1.0 { continue }
+        for s in 0..7u64 {
+            if (DIGITS[stamp.digits[i].to_u64()] >> s.to_u32()) & 1u32 == 1u32 { near = std.num.min<f32>(near, distance(u - 0.08 * (1.0 - v), v, SEGMENTS[s])) }
         }
+    }
+    let edge = std.num.max<f32>(1.0 / stamp.size, 0.03)
+    let halo = clamp01(1.0 - near / 0.42)
+    std.num.max<f32>(clamp01((0.065 - near) / edge + 0.5), halo * halo * halo * 0.2)
+}
+
+/// The card around a finished photo.
+@derive(Copy, Eq, Show)
+pub enum Frame { None, White, Black, Instant }
+
+pub fn Frame.all() -> [Frame; 4] { [.None, .White, .Black, .Instant] }
+
+/// The card's edge at the sides and top, then at the bottom, as parts of the photo's shorter side.
+pub fn Frame.edges(frame: Frame) -> [f32; 2] {
+    match frame {
+        .None => [0.0, 0.0]
+        .White => [0.055, 0.055]
+        .Black => [0.04, 0.04]
+        .Instant => [0.065, 0.24]
     }
 }
 
-/// Mounts `pixels` in white card with the deep lower edge of an instant photo.
-fn mount(pixels: [u8], width: u64, height: u64) -> Picture {
-    let side = width * 6 / 100
-    let w = width + 2 * side
-    let h = height + side + width * 22 / 100
-    let out: Vec<u8> = []
+pub fn Frame.card(frame: Frame) -> [u8; 3] {
+    match frame {
+        .None => [0, 0, 0]
+        .White => [250, 249, 246]
+        .Black => [14, 13, 12]
+        .Instant => [244, 242, 235]
+    }
+}
+
+pub fn mount(move picture: Picture, frame: Frame) -> Picture {
+    if frame == Frame.None { return picture }
+    let short = std.num.min<u64>(picture.width, picture.height).to_f32()
+    let edges = frame.edges()
+    let side = (edges[0] * short + 0.5).to_u64()
+    let w = picture.width + 2 * side
+    let h = picture.height + side + (edges[1] * short + 0.5).to_u64()
+    let card = frame.card()
+    let out: Vec<u8> = Vec.with_capacity<u8>(w * h * 4)
     for y in 0..h {
         for x in 0..w {
-            if x >= side && x < side + width && y >= side && y < side + height {
-                let p = ((y - side) * width + x - side) * 4
-                for c in 0..4u64 { out.push(pixels[p + c]) }
+            if x >= side && x < side + picture.width && y >= side && y < side + picture.height {
+                let p = ((y - side) * picture.width + x - side) * 4
+                for c in 0..4u64 { out.push(picture.pixels[p + c]) }
             } else {
-                out.push(246)
-                out.push(244)
-                out.push(238)
+                for c in 0..3u64 { out.push(card[c]) }
                 out.push(255)
             }
         }
     }
     Picture { pixels: out, width: w, height: h }
-}
-
-/// Takes a frame all the way to the finished picture of `camera`.
-pub fn finish(move pixels: Vec<u8>, width: u64, height: u64, camera: Camera, look: color.CubeLut, date: Option<Date>) -> Picture fails { DevelopError } {
-    develop(mut pixels, width, height, look, camera.film())?
-    if date is .Some(d) { stamp_date(mut pixels, width, height, d)? }
-    if camera == Camera.Instant { return mount(pixels.view_of(), width, height) }
-    Picture { pixels, width, height }
 }

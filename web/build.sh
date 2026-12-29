@@ -3,8 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 rm -rf web/dist
-mkdir -p web/dist/looks
+mkdir -p web/dist
 blood build silverhour_web --target wasm32-unknown-unknown --emit cdylib --opt 3 -o web/dist/silverhour.wasm
-cp web/site/* web/dist/
-cp core/looks/*.cube web/dist/looks/
+cp -R web/site/* web/dist/
 cp -R LICENSE NOTICES.md licenses web/dist/

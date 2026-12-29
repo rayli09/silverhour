@@ -1,12 +1,22 @@
 # Notices
 
-The tables in `core/looks/` were baked by [OpenDazz](https://github.com/rayli09/open-dazz) (MIT) from presets in [EmulsionPresets](https://github.com/peva3/EmulsionPresets), copyright (c) 2026 peva3, under the [MIT License](licenses/EmulsionPresets-MIT.txt).
+The filters are original models written for Silverhour and tuned by eye. They contain no measured film data and no tables or presets from other projects. Each started from the general character of a well-known film:
 
-| File | Preset |
+| Filter | Inspired by |
 | --- | --- |
-| `everyday.cube` | Kodak Gold 200 |
-| `night.cube` | Cinestill 800T |
-| `street.cube` | Ricoh High-Contrast Monochrome |
-| `instant.cube` | Polaroid SX-70 |
+| Vesper | Kodak Portra 400 |
+| Marigold | Kodak Gold 200 |
+| Celadon | Fujifilm Pro 400H |
+| Vermilion | Kodak Ektar 100 |
+| Matinee | Kodak Vision3 250D |
+| Nocturne | Kodak Vision3 500T without its anti-halation layer, as in CineStill 800T |
+| Carousel | Kodak Kodachrome 64 |
+| Alpine | Fujifilm Velvia |
+| Press | Kodak Tri-X 400 |
+| Pewter | Fujifilm Acros |
+| Sunporch | Polaroid SX-70 film |
+| Compact | Early 2000s CCD cameras |
 
-Film and camera names belong to their owners. They say what a look was modelled on and don't imply endorsement.
+Film and camera names belong to their owners. They say where an idea came from and don't imply endorsement.
+
+The page uses the [Geist](https://github.com/vercel/geist-font) typeface under the [SIL Open Font License](licenses/Geist-OFL.txt).

@@ -1,0 +1,113 @@
+namespace silverhour
+
+fn flat(w: u64, h: u64, v: u8) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..w * h { out.push(v); out.push(v); out.push(v); out.push(255) }
+    out
+}
+
+fn plain(effects: Effects) -> Recipe fails { DevelopError } {
+    let table: Vec<f32> = []
+    for _ in 0..SIDE * SIDE * SIDE * 4 { table.push(0.0) }
+    bake(filters()[0].film, NO_TWEAKS, mut table)?
+    Recipe { table, effects, mono: false, date: .None }
+}
+
+test "Original leaves a photo as it was" {
+    let recipe = plain(NO_EFFECTS)?
+    let px: Vec<u8> = []
+    for i in 0..256u64 { px.push(i.to_u8()); px.push((i * 7 % 256).to_u8()); px.push((255 - i).to_u8()); px.push(9) }
+    let was = px.clone()
+    develop(mut px, 16, 16, recipe)?
+    for i in 0..px.len() {
+        let a = px[i].to_i32()
+        let b = was[i].to_i32()
+        assert a - b <= 1 && b - a <= 1
+    }
+}
+
+test "a photo of the wrong size is refused" {
+    let recipe = plain(NO_EFFECTS)?
+    let px = flat(2, 2, 100)
+    let refused = try { develop(mut px, 3, 2, recipe)?; false } catch { DevelopError.WrongSize { expected, found } => expected == 24 && found == 16 }
+    assert refused
+}
+
+test "grain is repeatable, even, and leaves black, white and alpha alone" {
+    let recipe = plain(Effects { grain: 1.0, grain_size: 0.5, halation: 0.0, mist: 0.0, vignette: 0.0 })?
+    let a = flat(96, 96, 128)
+    let b = flat(96, 96, 128)
+    develop(mut a, 96, 96, recipe)?
+    develop(mut b, 96, 96, recipe)?
+    assert a == b
+    let sum: u64 = 0
+    let moved: u64 = 0
+    for i in 0..96 * 96u64 {
+        sum += a[i * 4].to_u64()
+        if a[i * 4] != 128 { moved += 1 }
+        assert a[i * 4 + 3] == 255
+    }
+    let mean = sum / (96 * 96)
+    assert mean >= 127 && mean <= 129
+    assert moved > 500
+    let black = flat(16, 16, 0)
+    let white = flat(16, 16, 255)
+    develop(mut black, 16, 16, recipe)?
+    develop(mut white, 16, 16, recipe)?
+    assert black == flat(16, 16, 0)
+    assert white == flat(16, 16, 255)
+}
+
+test "halation is red, sits around a light and fades with distance" {
+    let recipe = plain(Effects { grain: 0.0, grain_size: 0.0, halation: 1.0, mist: 0.0, vignette: 0.0 })?
+    let px = flat(121, 121, 20)
+    for y in 56..65u64 { for x in 56..65u64 { for c in 0..3u64 { px[(y * 121 + x) * 4 + c] = 255 } } }
+    develop(mut px, 121, 121, recipe)?
+    let near: u64 = (60 * 121 + 66) * 4
+    let far: u64 = (60 * 121 + 72) * 4
+    assert px[near] > px[near + 1] && px[near + 1] >= px[near + 2]
+    assert px[near] > px[far] && px[near] > 30
+    assert px[0] <= 21
+}
+
+test "a vignette darkens the corners, not the middle" {
+    let recipe = plain(Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 1.0 })?
+    let px = flat(41, 41, 180)
+    develop(mut px, 41, 41, recipe)?
+    let mid: u64 = (20 * 41 + 20) * 4
+    assert px[mid] >= 179
+    assert px[0] < 120
+}
+
+test "the date lights the lower right corner only" {
+    let recipe = plain(NO_EFFECTS)?
+    recipe.date = .Some(Date { year: 2026, month: 12, day: 28 })
+    let px = flat(300, 200, 0)
+    develop(mut px, 300, 200, recipe)?
+    let lit: u64 = 0
+    for y in 0..200u64 {
+        for x in 0..300u64 {
+            let p = (y * 300 + x) * 4
+            if px[p] > 1 {
+                lit += 1
+                assert x > 150 && y > 150
+                assert px[p] >= px[p + 1] && px[p + 1] >= px[p + 2]
+            }
+        }
+    }
+    assert lit > 50
+}
+
+test "a tiny photo gets no date" {
+    assert Stamp.of(40, 40, Date { year: 2026, month: 1, day: 1 }) is .None
+}
+
+test "frames add card around the photo" {
+    let card = mount(Picture { pixels: flat(100, 100, 90), width: 100, height: 100 }, .Instant)
+    assert card.width == 114 && card.height == 131
+    assert card.pixels.len() == 114 * 131 * 4
+    assert card.pixels[0] == 244
+    assert card.pixels[(7 * 114 + 7) * 4] == 90
+    let bare = mount(Picture { pixels: flat(10, 10, 90), width: 10, height: 10 }, .None)
+    assert bare.width == 10 && bare.pixels.len() == 400
+}

@@ -1,0 +1,82 @@
+/// Develops a photo. The page's shader does the same sums on the GPU, and a test compares the two.
+namespace silverhour
+
+@derive(Copy, Eq, Show)
+pub enum DevelopError {
+    /// The buffer does not hold what its size says it should.
+    WrongSize { expected: u64, found: u64 }
+}
+
+/// What happens to a photo besides its colour. All run from 0 to 1, but `vignette` goes down to -1.
+@derive(Copy, Eq, Show)
+pub struct Effects {
+    pub grain: f32
+    pub grain_size: f32
+    pub halation: f32
+    pub mist: f32
+    pub vignette: f32
+}
+
+pub const NO_EFFECTS: Effects = Effects { grain: 0.0, grain_size: 0.0, halation: 0.0, mist: 0.0, vignette: 0.0 }
+
+/// Everything `develop` needs for one photo.
+pub struct Recipe { pub table: Vec<f32>, pub effects: Effects, pub mono: bool, pub date: Option<Date> }
+
+fn to_byte(v: f32) -> u8 { (clamp01(v) * 255.0 + 0.5).to_u8() }
+
+/// Develops straight RGBA8 `pixels` in place. Alpha is left alone.
+pub fn develop(mut pixels: [u8], width: u64, height: u64, recipe: Recipe) fails { DevelopError } {
+    let expected = width * height * 4
+    if pixels.len() != expected || expected == 0 { fail DevelopError.WrongSize { expected, found: pixels.len() } }
+    let fx = recipe.effects
+    let light = light_table()
+    let glow: Option<Glow> = if fx.halation > 0.0 || fx.mist > 0.0 { .Some(Glow.of(pixels, width, height)?) } else { .None }
+    let tile: Vec<u8> = if fx.grain > 0.0 { grain_tile() } else { [] }
+    let cell = grain_cell(width, height, fx.grain_size)
+    let rough = fx.grain * 0.075 * std.num.min<f32>(cell, 1.0)
+    let stamp: Option<Stamp> = if recipe.date is .Some(d) { Stamp.of(width, height, d) } else { .None }
+    let half_w = width.to_f32() * 0.5
+    let half_h = height.to_f32() * 0.5
+    let corner = 1.0 / (half_w * half_w + half_h * half_h)
+    for y in 0..height {
+        for x in 0..width {
+            let p = (y * width + x) * 4
+            let c: [f32; 3] = [light[pixels[p].to_u64()], light[pixels[p + 1].to_u64()], light[pixels[p + 2].to_u64()]]
+            if glow is .Some(g) {
+                let spread = g.at(x, y)
+                // The glow shows around a light, not on it: the light itself is already as bright as the film goes.
+                let ring = spread[3] * fx.halation * 1.7 * (1.0 - clamp01(luminance(c)))
+                let veil = fx.mist * 0.42
+                c[0] = mix(c[0], std.num.max<f32>(spread[0], c[0] * 0.55), veil) + ring
+                c[1] = mix(c[1], std.num.max<f32>(spread[1], c[1] * 0.55), veil) + ring * 0.24
+                c[2] = mix(c[2], std.num.max<f32>(spread[2], c[2] * 0.55), veil) + ring * 0.05
+            }
+            if fx.vignette != 0.0 {
+                let dx = x.to_f32() + 0.5 - half_w
+                let dy = y.to_f32() + 0.5 - half_h
+                let r = (dx * dx + dy * dy) * corner
+                let fall = 1.0 - fx.vignette * 0.72 * r * r * (1.5 - 0.5 * r)
+                for i in 0..3u64 { c[i] = c[i] * fall }
+            }
+            if stamp is .Some(s) {
+                let lit = s.at(x, y)
+                if lit > 0.0 {
+                    c[0] += lit * 2.6
+                    c[1] += lit * 0.4
+                    c[2] += lit * 0.05
+                }
+            }
+            let v = look_up(recipe.table.view_of(), c)
+            if rough > 0.0 {
+                let n = tile_at(tile.view_of(), (x.to_f32() + 0.5) / cell, (y.to_f32() + 0.5) / cell)
+                for i in 0..3u64 {
+                    let own = if recipe.mono { n[0] } else { n[0] * 0.8 + n[i + 1] * 0.6 }
+                    v[i] += own * rough * 2.0 * std.f32.sqrt(clamp01(v[i] * (1.0 - v[i])))
+                }
+            }
+            pixels[p] = to_byte(v[0])
+            pixels[p + 1] = to_byte(v[1])
+            pixels[p + 2] = to_byte(v[2])
+        }
+    }
+}

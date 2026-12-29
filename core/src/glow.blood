@@ -1,0 +1,104 @@
+/// Light that spreads before it is recorded: halation inside the film, and mist in front of the lens.
+namespace silverhour
+
+/// The shorter side of a glow map is about this long. Both glows are soft, so more would not show.
+const GLOW_SIDE: u64 = 320
+
+/// A small picture of the spread light: red, green and blue of the mist, then the halation.
+pub struct Glow { pub texels: Vec<f32>, pub width: u64, pub height: u64, pub scale: u64 }
+
+/// How many photo pixels one glow texel covers, each way.
+pub fn glow_scale(width: u64, height: u64) -> u64 { (std.num.min<u64>(width, height) + GLOW_SIDE - 1) / GLOW_SIDE }
+
+pub fn Glow.of(pixels: [u8], width: u64, height: u64) -> Glow fails { DevelopError } {
+    let expected = width * height * 4
+    if pixels.len() != expected || expected == 0 { fail DevelopError.WrongSize { expected, found: pixels.len() } }
+    let light = light_table()
+    let scale = glow_scale(width, height)
+    let w = (width + scale - 1) / scale
+    let h = (height + scale - 1) / scale
+    let mist: Vec<f32> = Vec.with_capacity<f32>(w * h * 4)
+    for gy in 0..h {
+        for gx in 0..w {
+            let sum: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+            let count: f32 = 0.0
+            for y in gy * scale..std.num.min<u64>((gy + 1) * scale, height) {
+                for x in gx * scale..std.num.min<u64>((gx + 1) * scale, width) {
+                    let p = (y * width + x) * 4
+                    let c: [f32; 3] = [light[pixels[p].to_u64()], light[pixels[p + 1].to_u64()], light[pixels[p + 2].to_u64()]]
+                    for i in 0..3u64 { sum[i] += c[i] }
+                    // Only strong light gets through the film and back. A clipped white was brighter than the photo says.
+                    let l = luminance(c)
+                    let hot = smooth(0.35, 1.0, l)
+                    sum[3] += l * hot * hot
+                    count += 1.0
+                }
+            }
+            for i in 0..4u64 { mist.push(sum[i] / count) }
+        }
+    }
+    let side = std.num.min<u64>(w, h)
+    let tight = mist.clone()
+    spread(mut mist, w, h, std.num.max<u64>(side / 22, 1))
+    spread(mut tight, w, h, std.num.max<u64>(side / 110, 1))
+    let wide = tight.clone()
+    spread(mut wide, w, h, std.num.max<u64>(side / 45, 1))
+    for i in 0..w * h { mist[i * 4 + 3] = tight[i * 4 + 3] * 0.6 + wide[i * 4 + 3] * 0.9 }
+    Glow { texels: mist, width: w, height: h, scale }
+}
+
+/// Three box blurs each way, which is close to a round, soft spot.
+fn spread(mut texels: Vec<f32>, w: u64, h: u64, radius: u64) {
+    let other = texels.clone()
+    for _ in 0..3u64 {
+        blur(texels.view_of(), mut other, h, w * 4, w, 4, radius)
+        blur(other.view_of(), mut texels, w, 4, h, w * 4, radius)
+    }
+}
+
+/// Averages `src` over `2 * radius + 1` RGBA texels along one axis, repeating the edges.
+fn blur(src: [f32], mut out: [f32], lines: u64, line_step: u64, len: u64, step: u64, radius: u64) {
+    let span = 1.0 / (2 * radius + 1).to_f32()
+    for l in 0..lines {
+        for c in 0..4u64 {
+            let base = l * line_step + c
+            let sum: f32 = src[base] * (radius + 1).to_f32()
+            for k in 1..radius + 1 { sum += src[base + std.num.min<u64>(k, len - 1) * step] }
+            for i in 0..len {
+                out[base + i * step] = sum * span
+                let next = std.num.min<u64>(i + radius + 1, len - 1)
+                let gone = if i >= radius { i - radius } else { 0 }
+                sum += src[base + next * step] - src[base + gone * step]
+            }
+        }
+    }
+}
+
+/// The glow at a photo pixel, mixed from the four nearest texels.
+pub fn Glow.at(glow: Glow, x: u64, y: u64) -> [f32; 4] {
+    let scale = glow.scale.to_f32()
+    let u = std.f32.clamp((x.to_f32() + 0.5) / scale - 0.5, 0.0, (glow.width - 1).to_f32())
+    let v = std.f32.clamp((y.to_f32() + 0.5) / scale - 0.5, 0.0, (glow.height - 1).to_f32())
+    let i = u.to_u64()
+    let j = v.to_u64()
+    let right = if i + 1 < glow.width { 4u64 } else { 0u64 }
+    let down = if j + 1 < glow.height { glow.width * 4 } else { 0u64 }
+    let p = (j * glow.width + i) * 4
+    let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for c in 0..4u64 {
+        let q = p + c
+        out[c] = mix(
+            mix(glow.texels[q], glow.texels[q + right], u - i.to_f32())
+            mix(glow.texels[q + down], glow.texels[q + down + right], u - i.to_f32())
+            v - j.to_f32()
+        )
+    }
+    out
+}
+
+/// Every byte of a photo as light.
+fn light_table() -> [f32; 256] {
+    let out: [f32; 256] = [0.0; 256]
+    for i in 0..256u64 { out[i] = to_light(i.to_f32() / 255.0) }
+    out
+}

@@ -1,69 +1,95 @@
 namespace silverhour
 
-const PLAIN: str = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"
-const NO_EFFECTS: Film = Film { grain: 0.0, halation: 0.0 }
-
-fn flat(w: u64, h: u64, v: u8) -> Vec<u8> {
-    let out: Vec<u8> = []
-    for _ in 0..w * h { out.push(v); out.push(v); out.push(v); out.push(255) }
-    out
+fn film_of(id: str) -> Film {
+    for f in filters() { if f.id == id { return f.film } }
+    CLEAR
 }
 
-test "a plain look without effects changes nothing" {
-    let look = color.CubeLut.parse(PLAIN)?
-    let px: Vec<u8> = [120, 80, 40, 255, 0, 255, 7, 9]
-    develop(mut px, 2, 1, look, NO_EFFECTS)?
-    assert px == [120, 80, 40, 255, 0, 255, 7, 9]
+test "Original gives every grey back" {
+    for i in 0..256u64 {
+        let v = i.to_f32() / 255.0
+        let l = to_light(v)
+        let out = print(film_of("original"), NO_TWEAKS, [l, l, l])
+        for c in 0..3u64 { assert std.f32.abs(out[c] - v) < 0.002 }
+    }
 }
 
-test "a frame of the wrong size is refused" {
-    let look = color.CubeLut.parse(PLAIN)?
-    let px = flat(2, 2, 100)
-    let refused = try { develop(mut px, 3, 2, look, NO_EFFECTS)?; false } catch { DevelopError.WrongSize { expected, found } => expected == 24 && found == 16 }
-    assert refused
-}
-
-test "grain is repeatable, and leaves black, white and alpha alone" {
-    let look = color.CubeLut.parse(PLAIN)?
-    let film = Film { grain: 1.0, halation: 0.0 }
-    let a = flat(16, 16, 128)
-    let b = flat(16, 16, 128)
-    develop(mut a, 16, 16, look, film)?
-    develop(mut b, 16, 16, look, film)?
-    assert a == b
-    assert a != flat(16, 16, 128)
-    for i in 0..256u64 { assert a[i * 4 + 3] == 255 }
-    let black = flat(16, 16, 0)
-    let white = flat(16, 16, 255)
-    develop(mut black, 16, 16, look, film)?
-    develop(mut white, 16, 16, look, film)?
-    assert black == flat(16, 16, 0)
-    assert white == flat(16, 16, 255)
-}
-
-test "halation glows red around a light and not far from it" {
-    let look = color.CubeLut.parse(PLAIN)?
-    let px = flat(33, 33, 20)
-    let mid: u64 = (16 * 33 + 16) * 4
-    px[mid] = 255
-    px[mid + 1] = 255
-    px[mid + 2] = 255
-    develop(mut px, 33, 33, look, Film { grain: 0.0, halation: 1.0 })?
-    assert px[mid + 4] > 20
-    assert px[mid + 4] > px[mid + 5]
-    assert px[mid + 5] > px[mid + 6]
-    assert px[mid + 4] == px[mid - 4]
-    assert px[0] == 20
-}
-
-test "every camera's look loads, and Street has no colour" {
-    provide { std.sys.Host } {
-        for c in Camera.all() {
-            let look = color.CubeLut.parse(std.sys.Fs.read_text("core/looks/${c.id()}.cube")?)?
-            let px: Vec<u8> = [200, 90, 40, 255]
-            develop(mut px, 1, 1, look, NO_EFFECTS)?
-            assert px != [200, 90, 40, 255]
-            if c == Camera.Street { assert px[0] == px[1] && px[1] == px[2] }
+test "every filter gets brighter as the light does, and stays in range" {
+    for f in filters() {
+        let last: f32 = -1.0
+        for i in 0..65u64 {
+            let l = to_light(i.to_f32() / 64.0) * 2.0
+            let out = print(f.film, NO_TWEAKS, [l, l, l])
+            for c in 0..3u64 { assert out[c] >= 0.0 && out[c] <= 1.0 }
+            let lum = luminance(out)
+            assert lum >= last - 0.0005
+            last = lum
         }
     }
+}
+
+test "filter ids are unique, and only the two silver films have no colour" {
+    let all = filters()
+    let grey: u64 = 0
+    for i in 0..all.len() {
+        for j in 0..i { assert all[i].id != all[j].id }
+        let out = print(all[i].film, NO_TWEAKS, [0.6, 0.2, 0.05])
+        if out[0] == out[1] && out[1] == out[2] { grey += 1; assert all[i].film.mono }
+    }
+    assert grey == 2
+}
+
+test "extra dye darkens a colour but keeps its hue" {
+    let yellow: [f32; 3] = [0.5, 0.35, 0.03]
+    let deep = film_of("original")
+    deep.depth = 0.4
+    let a = to_lab(yellow)
+    let out = print(deep, NO_TWEAKS, yellow)
+    let b = to_lab([to_light(out[0]), to_light(out[1]), to_light(out[2])])
+    assert b[0] < a[0]
+    assert std.f32.abs(std.f32.atan2(a[2], a[1]) - std.f32.atan2(b[2], b[1])) < 0.03
+}
+
+test "tweaks go the way their names say" {
+    let film = film_of("original")
+    let grey: [f32; 3] = [0.2, 0.2, 0.2]
+    let dark: [f32; 3] = [0.03, 0.03, 0.03]
+    let bright: [f32; 3] = [0.6, 0.6, 0.6]
+    let t = NO_TWEAKS
+    let mid = print(film, t, grey)
+    let up = t
+    up.exposure = 1.0
+    assert print(film, up, grey)[1] > mid[1]
+    let warm = t
+    warm.warmth = 1.0
+    let w = print(film, warm, grey)
+    assert w[0] > w[1] && w[1] > w[2]
+    let pink = t
+    pink.tint = 1.0
+    let p = print(film, pink, grey)
+    assert p[0] > p[1] && p[2] > p[1]
+    let hard = t
+    hard.contrast = 1.0
+    assert print(film, hard, dark)[0] < print(film, t, dark)[0]
+    assert print(film, hard, bright)[0] > print(film, t, bright)[0]
+    let open = t
+    open.shadows = 1.0
+    assert print(film, open, dark)[0] > print(film, t, dark)[0]
+    let calm = t
+    calm.highlights = -1.0
+    assert print(film, calm, bright)[0] < print(film, t, bright)[0]
+    let old = t
+    old.fade = 1.0
+    assert print(film, old, [0.0, 0.0, 0.0])[0] > 0.1
+    let none = t
+    none.saturation = -1.0
+    let g = print(film, none, [0.5, 0.2, 0.1])
+    assert std.f32.abs(g[0] - g[1]) < 0.004 && std.f32.abs(g[1] - g[2]) < 0.004
+}
+
+test "a filter at no strength is the photo" {
+    let t = NO_TWEAKS
+    t.strength = 0.0
+    let out = print(film_of("alpine"), t, [to_light(0.7), to_light(0.4), to_light(0.2)])
+    assert std.f32.abs(out[0] - 0.7) < 0.002 && std.f32.abs(out[1] - 0.4) < 0.002 && std.f32.abs(out[2] - 0.2) < 0.002
 }

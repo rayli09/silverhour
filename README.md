@@ -1,25 +1,37 @@
 # Silverhour
 
-A vintage film camera for the web and macOS, written in [Blood](https://github.com/anomalyco/blood). Pick a camera, press the shutter, get a finished photo.
+Film filters for your photos, written in [Blood](https://github.com/anomalyco/blood). Import photos, pick a film, adjust it, export. Everything runs in the browser and nothing is uploaded.
 
-> Early days: the web app works in Chromium with a simulated camera. Safari and real phones are untested, and the Mac app comes next.
+> Early days: tested in Chromium only. A Mac app is planned after the web app.
 
-## Cameras
+## Filters
 
-| Camera | Look |
+| | |
 | --- | --- |
-| Everyday | Warm colour, fine grain |
-| Night | Tungsten colour, red glow around lights |
-| Street | Hard black and white, heavy grain |
-| Instant | Soft contrast, light glow |
+| **Color negative** | Vesper, Marigold, Celadon, Vermilion |
+| **Cinema** | Matinee, Nocturne |
+| **Slide** | Carousel, Alpine |
+| **Black and white** | Press, Pewter |
+| **Instant and digital** | Sunporch, Compact |
 
-Every camera can print the date in the corner. You can also import a photo and develop it. Photos stay on your device: nothing is uploaded.
+[NOTICES.md](NOTICES.md) says which film inspired each one.
+
+## How a photo is developed
+
+1. **Light.** The photo becomes linear light. Halation, mist, the vignette and the printed date are light too, so the film reacts to them.
+2. **Film.** Each of three layers sees a little of the others' colour and answers along its own curve. Strong colours gain dye, which darkens them, and six hues then turn the way the stock turns them.
+3. **Print.** Contrast, highlights, shadows, saturation and fade work on the result.
+4. **Grain.** Soft clumps, partly shared between the layers, strongest in the midtones. They scale with the photo, so a preview and a full-size export match.
+
+Steps 2 and 3 are worked out once for a 33×33×33 table, which the preview and the export both read.
 
 ## Layout
 
-- `core/` holds the cameras and the film process: colour table, halation, grain, date and frame. It has no access to files, the network or the screen, so every platform can share it.
-- `web/src/` is what the browser calls, compiled to WebAssembly. It develops and encodes each photo.
-- `web/site/` is the page. Its JavaScript opens the camera and draws the live view with WebGL 2, which a test compares with the core.
+- `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.
+- `web/src/` is what the browser calls, compiled to WebAssembly. It also writes the JPEG.
+- `web/site/` is the page. Its JavaScript draws the preview with WebGL 2, and a test compares that with the core.
+
+To change a filter, edit its numbers in `core/src/filters.blood` and build.
 
 ## Develop
 
@@ -31,10 +43,10 @@ web/build.sh
 python3 -m http.server 8080 --directory web/dist
 ```
 
-Then open `http://localhost:8080`. Browsers only allow the camera on `localhost` or over https.
+Then open `http://localhost:8080`.
 
 To run the browser tests: `cd web/test && npm install && npx playwright install chromium && npm test`.
 
 ## License
 
-Code: [MIT](LICENSE). The colour tables in `core/looks/` come from other people's work: see [NOTICES.md](NOTICES.md).
+[MIT](LICENSE). See [NOTICES.md](NOTICES.md) for the typeface and film names.

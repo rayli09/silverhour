@@ -1,33 +1,39 @@
 namespace silverhour_web
 
-const PLAIN: str = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"
-
 fn grey(n: u64) -> Vec<u8> {
     let out: Vec<u8> = []
     for _ in 0..n { out.push(120); out.push(120); out.push(120); out.push(255) }
     out
 }
 
-test "a photo is a JPEG of the right size" {
-    let cube = std.bytes.of_str(PLAIN)
-    let out: Vec<u8> = grey(4096)
-    let n = take_photo(0, cube, grey(64 * 48), 64, 48, 20261228, mut out)
-    assert n > 100
-    let back = image.decode(out.view_of()[0..n.to_u64()], image.Caps.default())?
+const PLAIN: [f32; 14] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+/// Exports a grey photo of `n` pixels and returns the JPEG's length.
+fn try_send(filter: u32, tweaks: [f32], n: u64, w: u32, h: u32, frame: u32, mut out: [u8]) -> u32 {
+    let pixels = grey(n)
+    send(filter, tweaks, mut pixels, w, h, 20261228, frame, mut out)
+}
+
+test "an export is a JPEG of the right size" {
+    let out: Vec<u8> = grey(8192)
+    let bare = try_send(1, PLAIN, 64 * 48, 64, 48, 0, mut out)
+    let back = image.decode(out.view_of()[0..bare.to_u64()], image.Caps.default())?
     assert back.w == 64 && back.h == 48
-    let framed = take_photo(3, cube, grey(50 * 50), 50, 50, 0, mut out)
+    let framed = try_send(1, PLAIN, 100 * 100, 100, 100, 3, mut out)
     let card = image.decode(out.view_of()[0..framed.to_u64()], image.Caps.default())?
-    assert card.w == 56 && card.h == 64
+    assert card.w == 114 && card.h == 131
 }
 
 test "bad calls are refused" {
-    let cube = std.bytes.of_str(PLAIN)
     let out: Vec<u8> = grey(4096)
-    assert take_photo(9, cube, grey(4), 2, 2, 0, mut out) == 0
-    assert take_photo(0, cube, grey(4), 3, 2, 0, mut out) == 0
-    assert take_photo(0, std.bytes.of_str("nope"), grey(4), 2, 2, 0, mut out) == 0
+    let few: [f32; 2] = [1.0, 0.0]
+    assert try_send(99, PLAIN, 4, 2, 2, 0, mut out) == 0
+    assert try_send(0, few, 4, 2, 2, 0, mut out) == 0
+    assert try_send(0, PLAIN, 4, 3, 2, 0, mut out) == 0
+    assert try_send(0, PLAIN, 4, 2, 2, 9, mut out) == 0
     let small: Vec<u8> = [0, 0]
-    assert take_photo(0, cube, grey(4), 2, 2, 0, mut small) == 0
-    assert bake_look(cube, mut small) == BAD_SIZE
-    assert film_grain(9) < 0.0
+    assert try_send(0, PLAIN, 4, 2, 2, 0, mut small) == 0
+    assert filter_list(mut small) == 0
+    let table: Vec<f32> = [0.0]
+    assert bake_table(0, PLAIN, mut table) == BAD_SIZE
 }

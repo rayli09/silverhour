@@ -1,16 +1,14 @@
-// Runs web/dist in Chromium with a made-up camera. Build first with web/build.sh.
+// Runs web/dist in Chromium with made-up photos. Build first with web/build.sh.
 import assert from 'node:assert/strict';
-import { createReadStream, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
-const work = mkdtempSync(join(tmpdir(), 'silverhour-'));
 const shots = process.env.SHOTS;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 
 const server = createServer((request, response) => {
   const path = join(dist, normalize(new URL(request.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
@@ -21,149 +19,164 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const url = `http://localhost:${server.address().port}/`;
 
-/** A dusk scene with a few lamps, as one YUV 4:2:0 frame that Chromium plays as its camera. */
-function scene(w, h) {
-  const y = Buffer.alloc(w * h), u = Buffer.alloc(w * h / 4), v = Buffer.alloc(w * h / 4);
-  const lamps = [[0.2, 0.35], [0.5, 0.28], [0.78, 0.38]];
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      const a = i / w, b = j / h, ground = b > 0.68;
-      let c = ground ? [90 - 60 * (b - 0.68), 66, 58] : [70 + 130 * b, 80 + 60 * b, 130 - 20 * b];
-      if (!ground && b > 0.5 - 0.12 * Math.abs(Math.sin(a * 9)) && Math.floor(a * 14) % 3) c = [44, 40, 52];
-      for (const [x, z] of lamps) if (Math.hypot(a - x, (b - z) * h / w) < 0.018) c = [255, 244, 214];
-      const [r, g, l] = c;
-      y[j * w + i] = 16 + 0.183 * r + 0.614 * g + 0.062 * l;
-      if (!(i % 2) && !(j % 2)) {
-        const k = (j / 2) * (w / 2) + i / 2;
-        u[k] = 128 - 0.101 * r - 0.339 * g + 0.439 * l;
-        v[k] = 128 + 0.439 * r - 0.399 * g - 0.04 * l;
-      }
-    }
-  }
-  return Buffer.concat([Buffer.from(`YUV4MPEG2 W${w} H${h} F30:1 Ip A1:1 C420jpeg\nFRAME\n`), y, u, v]);
-}
-const video = join(work, 'camera.y4m');
-writeFileSync(video, scene(1280, 720));
-
-const flags = ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`];
-const browser = await chromium.launch({ args: [...flags, '--use-fake-ui-for-media-stream'] });
+const browser = await chromium.launch();
 const problems = [];
-async function visit(context) {
-  const page = await context.newPage();
-  page.setDefaultTimeout(10000);
+async function visit(options) {
+  const page = await browser.newPage(options);
+  page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   await page.goto(url);
-  await page.waitForSelector('body[data-ready]', { timeout: 20000 });
+  await page.waitForSelector('body[data-ready]');
   return page;
 }
-const sizeOf = (page) => page.evaluate(async () => {
-  const image = document.getElementById('photo');
-  await image.decode();
-  return [image.naturalWidth, image.naturalHeight];
+
+/** A dusk scene with a few lamps, as a PNG to import. */
+async function scene(page, name, width, height) {
+  const bytes = await page.evaluate(async ([w, h]) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = canvas.getContext('2d');
+    const sky = c.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#24407c'); sky.addColorStop(.6, '#e09a62'); sky.addColorStop(1, '#2a2430');
+    c.fillStyle = sky; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1d2a1a'; c.fillRect(0, h * .75, w, h * .25);
+    c.fillStyle = '#c23a2c'; c.fillRect(w * .1, h * .5, w * .2, h * .3);
+    c.fillStyle = '#fff'; for (const x of [.4, .6, .8]) c.fillRect(w * x, h * .45, w * .02, w * .02);
+    return [...new Uint8Array(await (await new Promise((done) => canvas.toBlob(done))).arrayBuffer())];
+  }, [width, height]);
+  return { name, mimeType: 'image/png', buffer: Buffer.from(bytes) };
+}
+/** Waits until the page has nothing left to draw. */
+const settled = (page) => page.waitForFunction(() => !('busy' in document.body.dataset));
+/** The middle colour of the photo on screen. */
+const look = (page) => page.evaluate(() => {
+  const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+  c.drawImage(document.getElementById('view'), 0, 0, 1, 1);
+  return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
 });
-async function shoot(page) {
-  await page.evaluate(() => { document.getElementById('status').textContent = ''; });
-  await page.click('#shutter');
-  await page.waitForFunction(() => document.getElementById('status').textContent.startsWith('Tap'), null, { timeout: 20000 });
+async function download(page) {
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('#go')]);
+  const parts = [];
+  for await (const part of await file.createReadStream()) parts.push(part);
+  const size = await page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${data}`)).blob());
+    return [image.width, image.height];
+  }, Buffer.concat(parts).toString('base64'));
+  return { name: file.suggestedFilename(), size };
 }
 
 try {
-  const page = await visit(await browser.newContext({ viewport: { width: 390, height: 844 } }));
+  const page = await visit({ viewport: { width: 1440, height: 900 } });
 
-  // The live view has to look like the core's film process.
+  // The preview has to look like the core's own developing, which is what an export uses.
   const gaps = await page.evaluate(async () => {
-    const { loadCore } = await import('./core.js');
+    const { loadCore, defaults } = await import('./core.js');
     const { Film } = await import('./film.js');
-    const core = await loadCore('silverhour.wasm'), w = 360, h = 270, out = [];
+    const core = await loadCore(await (await fetch('silverhour.wasm')).arrayBuffer()), w = 640, h = 400, out = [];
     const picture = Object.assign(document.createElement('canvas'), { width: w, height: h });
     const c = picture.getContext('2d', { willReadFrequently: true });
     const sky = c.createLinearGradient(0, 0, w, h);
     sky.addColorStop(0, '#123a7a'); sky.addColorStop(0.5, '#d98a55'); sky.addColorStop(1, '#1c2b18');
     c.fillStyle = sky; c.fillRect(0, 0, w, h);
     c.fillStyle = '#fff'; c.fillRect(60, 40, 14, 14); c.fillRect(250, 180, 30, 6);
-    const pixels = new Uint8Array(c.getImageData(0, 0, w, h).data.buffer);
-    const canvas = document.createElement('canvas'), film = new Film(canvas);
-    for (const [i, id] of ['everyday', 'night', 'street', 'instant'].entries()) {
-      const cube = new Uint8Array(await (await fetch(`looks/${id}.cube`)).arrayBuffer());
-      const want = core.developFrame(i, cube, pixels, w, h);
-      film.load(core.bakeLook(cube), core.grain(i), core.halation(i));
-      film.resize(w, h);
-      film.draw(picture, { x: 0, y: 0, w: 1, h: 1 }, false, 0);
-      const got = new Uint8Array(w * h * 4);
+    ['#f00', '#0f0', '#00f', '#ff0', '#0ff', '#f0f', '#000'].forEach((v, i) => { c.fillStyle = v; c.fillRect(300 + i * 30, 300, 30, 30); });
+    const pixels = new Uint8Array(c.getImageData(0, 0, w, h).data.buffer), photo = { pixels, width: w, height: h, glow: core.glow(pixels, w, h) };
+    const film = new Film(document.createElement('canvas'), core.grainTile()), stamp = core.stamp(w, h, 20261228);
+    for (const [i, filter] of core.filters().entries()) {
+      const tweaks = { ...defaults(filter), exposure: .4, warmth: -.2, saturation: .2, ...(i === 6 ? { vignette: -1, grain: 1, mist: 1 } : {}) };
+      const want = core.develop(i, tweaks, pixels, w, h, 20261228), got = new Uint8Array(w * h * 4);
+      film.setPhoto(photo);
+      film.setTable(core.table(i, tweaks));
+      film.setStamp(stamp);
+      film.draw(tweaks, filter.mono, core.grainCell(w, h, tweaks.grainSize));
       film.gl.readPixels(0, 0, w, h, film.gl.RGBA, film.gl.UNSIGNED_BYTE, got);
       let sum = 0, most = 0;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) {
         const gap = Math.abs(want[(y * w + x) * 4 + k] - got[((h - 1 - y) * w + x) * 4 + k]);
         sum += gap; most = Math.max(most, gap);
       }
-      out.push({ id, mean: sum / (w * h * 3), most });
+      out.push({ id: filter.id, mean: +(sum / (w * h * 3)).toFixed(3), most });
     }
     return out;
   });
-  console.log('live view against the core:', JSON.stringify(gaps));
-  for (const { id, mean, most } of gaps) assert.ok(mean < 1 && most <= 8, `${id}: mean ${mean}, most ${most}`);
+  console.log('preview against the core:', gaps.map(({ id, mean, most }) => `${id} ${mean}/${most}`).join(', '));
+  for (const { id, mean, most } of gaps) assert.ok(mean < 0.5 && most <= 4, `${id}: mean ${mean}, most ${most}`);
 
-  await page.click('#start');
-  await page.waitForSelector('#shutter:not([disabled])');
-  await page.waitForTimeout(500);
-  if (shots) await page.screenshot({ path: join(shots, 'phone.png') });
-
-  const sizes = { 0: [960, 720], 1: [960, 720], 2: [960, 720], 3: [806, 921] };
-  for (const [i, size] of Object.entries(sizes)) {
-    await page.click(`#films button:nth-child(${+i + 1})`);
-    await shoot(page);
-    await page.click('#roll');
-    assert.deepEqual(await sizeOf(page), size);
-    if (shots) {
-      const bytes = await page.evaluate(async () => [...new Uint8Array(await (await fetch(document.getElementById('photo').src)).arrayBuffer())]);
-      writeFileSync(join(shots, `photo-${i}.jpg`), Buffer.from(bytes));
-    }
-    await page.click('#close');
-  }
-
-  // Arrow keys move between films, and the timer counts down before it shoots.
-  await page.focus('#films button:nth-child(4)');
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.getAttribute('#films button:nth-child(1)', 'aria-checked'), 'true');
-  await page.click('#timer');
-  await page.click('#shutter');
-  assert.equal(await page.textContent('#count'), '3');
-  await page.click('#shutter');
-  assert.equal(await page.textContent('#count'), '');
-
-  // An imported photo is developed, and the camera can be opened again after it.
-  const portrait = await page.evaluate(async () => {
-    const c = Object.assign(document.createElement('canvas'), { width: 600, height: 900 });
-    c.getContext('2d').fillRect(0, 0, 300, 900);
-    return [...new Uint8Array(await (await new Promise((done) => c.toBlob(done))).arrayBuffer())];
-  });
-  await page.setInputFiles('#file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(portrait) });
-  await page.waitForSelector('#shutter[aria-label="Develop this photo"]');
-  await shoot(page);
-  await page.click('#roll');
-  assert.deepEqual(await sizeOf(page), [600, 800]);
-  await page.click('#close');
-  await page.click('#flip');
-  await page.waitForSelector('#shutter[aria-label="Take a photo"]:not([disabled])');
+  // A file that is not a photo says so, and the page stays usable.
   await page.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('no') });
-  await page.waitForFunction(() => document.getElementById('status').textContent.includes('could not be opened'));
+  await page.waitForFunction(() => document.getElementById('status').textContent.includes('not a photo'));
 
-  const wide = await visit(await browser.newContext({ viewport: { width: 1280, height: 800 } }));
-  await wide.click('#start');
-  await wide.waitForSelector('#shutter:not([disabled])');
-  await wide.click('#films button:nth-child(2)');
-  await wide.waitForTimeout(500);
-  if (shots) await wide.screenshot({ path: join(shots, 'desktop.png') });
+  await page.setInputFiles('#file', [await scene(page, 'dusk.png', 1800, 1200), await scene(page, 'tall.png', 600, 900)]);
+  await page.waitForSelector('.shot:nth-child(2)');
+  await settled(page);
+  assert.equal(await page.getAttribute('[data-filter=vesper]', 'aria-pressed'), 'true');
+  const vesper = await look(page);
+  if (shots) await page.screenshot({ path: join(shots, 'desktop.png') });
 
-  // Without permission, it says what to do.
-  const strict = await browser.newContext();
-  await strict.addInitScript(() => {
-    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); };
-  });
-  const denied = await visit(strict);
-  await denied.click('#start');
-  await denied.waitForFunction(() => document.getElementById('message').textContent.includes('blocked'));
+  // Filters, the original, tweaks and undo.
+  await page.click('[data-filter=press]');
+  await settled(page);
+  const press = await look(page);
+  assert.ok(Math.max(...press) - Math.min(...press) <= 2, `Press has colour: ${press}`);
+  await page.locator('#s-exposure').fill('1');
+  await settled(page);
+  assert.ok((await look(page))[0] > press[0] + 10);
+  assert.equal(await page.inputValue('[data-key=exposure] .value'), '+1.00');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await settled(page);
+  assert.deepEqual(await look(page), vesper);
+  await page.click('#redo');
+  await settled(page);
+  assert.deepEqual(await look(page), press);
+  await page.fill('[data-key=contrast] .value', '40');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  assert.equal(await page.inputValue('#s-contrast'), '0.4');
+  await page.dblclick('[data-key=contrast] label');
+  await settled(page);
+  assert.equal(await page.inputValue('#s-contrast'), '0');
+
+  // Holding compare shows the photo as it came.
+  const box = await page.locator('#compare').boundingBox();
+  await page.mouse.move(box.x + 9, box.y + 9);
+  await page.mouse.down();
+  await settled(page);
+  assert.ok(await page.isVisible('#badge'));
+  const original = await look(page);
+  assert.ok(Math.max(...original) - Math.min(...original) > 5);
+  await page.mouse.up();
+  await settled(page);
+  assert.deepEqual(await look(page), press);
+
+  // Each photo keeps its own edit, and exports with it.
+  await page.click('.shot:nth-child(2) button');
+  await settled(page);
+  assert.equal(await page.getAttribute('[data-filter=vesper]', 'aria-pressed'), 'true');
+  await page.click('#turn');
+  await page.click('[data-frame="3"]');
+  await page.click('.date .check');
+  await settled(page);
+  await page.click('#export');
+  assert.deepEqual(await download(page), { name: 'tall-vesper.jpg', size: [978, 783] });
+  await page.click('.shot:nth-child(1) button');
+  await settled(page);
+  await page.click('#export');
+  await page.click('.size:last-of-type');
+  assert.deepEqual(await download(page), { name: 'dusk-press.jpg', size: [1600, 1067] });
+  await page.hover('.shot:nth-child(1)');
+  await page.click('.shot:nth-child(1) .remove');
+  await settled(page);
+  assert.equal(await page.locator('.shot').count(), 0);
+
+  const phone = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await phone.setInputFiles('#file', await scene(phone, 'a.png', 900, 1200));
+  await phone.waitForSelector('body[data-view=edit]');
+  await settled(phone);
+  if (shots) await phone.screenshot({ path: join(shots, 'phone.png') });
+  await phone.tap('#tabs [data-tab=film]');
+  assert.ok(await phone.isVisible('#s-grain'));
+  assert.ok(!(await phone.isVisible('#s-exposure')));
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390);
 
   assert.deepEqual(problems, []);
   console.log('ok');

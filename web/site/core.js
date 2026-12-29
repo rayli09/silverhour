@@ -1,50 +1,82 @@
 // Calls the Blood core. Its memory can move whenever it allocates, so views are made fresh each time.
 
-export async function loadCore(url) {
-  const { instance } = await WebAssembly.instantiate(await (await fetch(url)).arrayBuffer(), {});
+/** The tweaks, in the order the core reads them. */
+export const TWEAKS = ['strength', 'exposure', 'warmth', 'tint', 'contrast', 'highlights', 'shadows', 'saturation', 'fade',
+  'grain', 'grainSize', 'halation', 'mist', 'vignette'];
+export const SIDE = 33;
+
+const packed = (tweaks) => Float32Array.from(TWEAKS, (name) => tweaks[name]);
+
+export async function loadCore(bytes) {
+  const { instance } = await WebAssembly.instantiate(bytes, {});
   const e = instance.exports;
 
-  /** Puts `sizesOrBytes` in the core's memory while `use` runs with where they are. */
-  function borrow(sizesOrBytes, use) {
+  /** Puts `items` (arrays to pass, or byte counts to reserve) in the core's memory while `use` runs with where they are. */
+  function borrow(items, use) {
     const held = [];
     try {
-      for (const item of sizesOrBytes) {
-        const length = typeof item === 'number' ? item : item.length;
-        const at = e.blood_alloc(length, 16) >>> 0;
-        if (at === 0) throw new Error('Not enough memory for this picture.');
-        held.push([at, length]);
-        if (typeof item !== 'number') new Uint8Array(e.memory.buffer, at, length).set(item);
+      for (const item of items) {
+        const size = typeof item === 'number' ? item : item.byteLength;
+        const at = e.blood_alloc(size, 16) >>> 0;
+        if (at === 0) throw new Error('This photo needs more memory than the browser allows.');
+        held.push([at, size]);
+        if (typeof item !== 'number') new Uint8Array(e.memory.buffer, at, size).set(new Uint8Array(item.buffer, item.byteOffset, size));
       }
       return use(...held.map(([at]) => at));
     } finally {
-      for (const [at, length] of held) e.blood_free(at, length);
+      for (const [at, size] of held) e.blood_free(at, size);
     }
   }
-  const copy = (at, length) => new Uint8Array(e.memory.buffer, at, length).slice();
+  const copy = (at, size) => new Uint8Array(e.memory.buffer, at, size).slice();
+  const floats = (at, count) => new Float32Array(e.memory.buffer, at, count).slice();
+  const check = (code) => { if (code !== 0) throw new Error(`The film core refused this photo (${code}).`); };
+  const lines = (list) => borrow([8192], (at) => new TextDecoder().decode(copy(at, list(at, 8192) >>> 0)).trimEnd().split('\n').map((l) => l.split('\t')));
 
   return {
-    grain: (camera) => e.film_grain(camera),
-    halation: (camera) => e.film_halation(camera),
-    bakeLook(cube) {
-      const size = 33 ** 3 * 4;
-      return borrow([cube, size], (c, out) => {
-        if (e.bake_look(c, cube.length, out, size) !== 0) throw new Error('This look could not be read.');
+    filters: () => lines(e.filter_list).map(([id, name, group, note, kind, ...fx]) => {
+      const [grain, grainSize, halation, mist, vignette] = fx.map(Number);
+      return { id, name, group, note, mono: kind === 'mono', effects: { grain, grainSize, halation, mist, vignette } };
+    }),
+    frames: () => lines(e.frame_list).map((line) => {
+      const [side, bottom, ...card] = line.map(Number);
+      return { side, bottom, card };
+    }),
+    table(filter, tweaks) {
+      const t = packed(tweaks), count = SIDE ** 3 * 4;
+      return borrow([t, count * 4], (a, out) => { check(e.bake_table(filter, a, t.length, out, count)); return floats(out, count); });
+    },
+    grainTile: () => borrow([512 * 512 * 4], (out) => copy(out, e.grain_tile(out, 512 * 512 * 4) >>> 0)),
+    grainCell: (width, height, size) => e.grain_cell(width, height, size),
+    glow(pixels, width, height) {
+      const scale = e.glow_scale(width, height), w = Math.ceil(width / scale), h = Math.ceil(height / scale), count = w * h * 4;
+      return borrow([pixels, count * 4], (p, out) => {
+        check(e.glow_map(p, pixels.length, width, height, out, count));
+        return { texels: floats(out, count), width: w, height: h, scale };
+      });
+    },
+    /** The date's light and the box it fills, or null when it doesn't fit. */
+    stamp(width, height, day) {
+      const box = borrow([16], (at) => (e.stamp_box(width, height, day, at, 4) ? [...new Uint32Array(e.memory.buffer, at, 4)] : null));
+      if (!box) return null;
+      const [left, top, right, bottom] = box, size = (right - left) * (bottom - top);
+      return borrow([size], (out) => { check(e.stamp_mask(width, height, day, out, size)); return { box, mask: copy(out, size) }; });
+    },
+    develop(filter, tweaks, pixels, width, height, day) {
+      const t = packed(tweaks);
+      return borrow([t, pixels], (a, p) => { check(e.develop_photo(filter, a, t.length, p, pixels.length, width, height, day)); return copy(p, pixels.length); });
+    },
+    export(filter, tweaks, pixels, width, height, day, frame) {
+      const t = packed(tweaks), room = Math.ceil(pixels.length * 0.75) + 65536;
+      return borrow([t, pixels, room], (a, p, out) => {
+        const size = e.export_photo(filter, a, t.length, p, pixels.length, width, height, day, frame, out, room) >>> 0;
+        if (size === 0) throw new Error('This photo could not be exported.');
         return copy(out, size);
-      });
-    },
-    developFrame(camera, cube, pixels, width, height) {
-      return borrow([cube, pixels], (c, p) => {
-        if (e.develop_frame(camera, c, cube.length, p, pixels.length, width, height) !== 0) throw new Error('This frame could not be developed.');
-        return copy(p, pixels.length);
-      });
-    },
-    takePhoto(camera, cube, pixels, width, height, date) {
-      const room = pixels.length + 65536;
-      return borrow([cube, pixels, room], (c, p, out) => {
-        const length = e.take_photo(camera, c, cube.length, p, pixels.length, width, height, date, out, room) >>> 0;
-        if (length === 0) throw new Error('This photo could not be developed.');
-        return copy(out, length);
       });
     },
   };
 }
+
+/** A filter's own settings, before anyone changes them. */
+export const defaults = (filter) => ({
+  strength: 1, exposure: 0, warmth: 0, tint: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, fade: 0, ...filter.effects,
+});

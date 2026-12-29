@@ -1,85 +1,155 @@
-/// What the browser calls. Pixels are straight RGBA8, and a camera is its place in `Camera.all()`.
+/// What the browser calls. Pixels are straight RGBA8, a filter is its place in `silverhour.filters()`,
+/// and `tweaks` holds the numbers in the order of `TWEAKS`.
 namespace silverhour_web
 
-/// The side of the colour table made for the GPU.
-const SIDE: u64 = 33
-const JPEG_QUALITY: u32 = 92
+const JPEG_QUALITY: u32 = 94
 
 const OK: i32 = 0
-const BAD_CAMERA: i32 = 1
-const BAD_LOOK: i32 = 2
-const BAD_SIZE: i32 = 3
+const BAD_FILTER: i32 = 1
+const BAD_SIZE: i32 = 2
 
-fn camera_at(i: u32) -> Option<silverhour.Camera> {
-    let all = silverhour.Camera.all()
-    if i.to_u64() < all.len() { .Some(all[i.to_u64()]) } else { .None }
-}
+/// Strength, exposure, warmth, tint, contrast, highlights, shadows, saturation, fade; then grain, grain size, halation, mist, vignette.
+const TWEAKS: u64 = 14
 
-fn read_look(cube: [u8]) -> Option<color.CubeLut> {
-    try { .Some(color.CubeLut.parse(std.text.from_utf8_slice(cube)?)?) } catch {
-        std.Malformed { .. } => .None
-        color.CubeError { .. } => .None
+fn colour_of(t: [f32]) -> silverhour.Tweaks {
+    silverhour.Tweaks {
+        strength: t[0], exposure: t[1], warmth: t[2], tint: t[3], contrast: t[4], highlights: t[5], shadows: t[6], saturation: t[7], fade: t[8]
     }
 }
 
-fn byte(v: f32) -> u8 { (std.f32.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+fn effects_of(t: [f32]) -> silverhour.Effects {
+    silverhour.Effects { grain: t[9], grain_size: t[10], halation: t[11], mist: t[12], vignette: t[13] }
+}
 
-/// Writes a `.cube` file as 33x33x33 RGBA8, red fastest, for a 3D texture.
-@export("bake_look")
-pub fn bake_look(cube: [u8], mut out: [u8]) -> i32 {
-    if out.len() != SIDE * SIDE * SIDE * 4 { return BAD_SIZE }
-    let .Some(look) = read_look(cube) else { return BAD_LOOK }
-    let top = (SIDE - 1).to_f32()
-    for i in 0..SIDE * SIDE * SIDE {
-        let c = look.sample(color.Rgb.new((i % SIDE).to_f32() / top, (i / SIDE % SIDE).to_f32() / top, (i / (SIDE * SIDE)).to_f32() / top), .Tetrahedral)
-        out[i * 4] = byte(c.r)
-        out[i * 4 + 1] = byte(c.g)
-        out[i * 4 + 2] = byte(c.b)
-        out[i * 4 + 3] = 255
+fn date_of(day: u32) -> Option<silverhour.Date> {
+    if day == 0 { return .None }
+    .Some(silverhour.Date { year: day / 10000, month: day / 100 % 100, day: day % 100 })
+}
+
+/// Copies `bytes` to `out` and returns how many there were, or 0 when they don't fit.
+fn give(bytes: [u8], mut out: [u8]) -> u32 {
+    if bytes.len() > out.len() { return 0 }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    bytes.len().to_u32()
+}
+
+/// Lists the filters: a line each, with the id, name, group, note, `mono` or `color`, and the five effects, split by tabs.
+@export("filter_list")
+pub fn filter_list(mut out: [u8]) -> u32 {
+    let text = ""
+    for f in silverhour.filters() {
+        let fx = f.effects
+        let kind = if f.film.mono { "mono" } else { "color" }
+        text = "${text}${f.id}\t${f.name}\t${f.group}\t${f.note}\t${kind}\t${fx.grain}\t${fx.grain_size}\t${fx.halation}\t${fx.mist}\t${fx.vignette}\n"
     }
-    OK
+    give(std.bytes.of_str(text), mut out)
 }
 
-/// How much grain the camera's film has, or a negative number for no such camera.
-@export("film_grain")
-pub fn film_grain(camera: u32) -> f32 {
-    if camera_at(camera) is .Some(c) { c.film().grain } else { -1.0 }
+/// Lists the frames: a line each, with the side edge, the bottom edge and the card's red, green and blue, split by tabs.
+@export("frame_list")
+pub fn frame_list(mut out: [u8]) -> u32 {
+    let text = ""
+    for f in silverhour.Frame.all() {
+        let e = f.edges()
+        let c = f.card()
+        text = "${text}${e[0]}\t${e[1]}\t${c[0]}\t${c[1]}\t${c[2]}\n"
+    }
+    give(std.bytes.of_str(text), mut out)
 }
 
-@export("film_halation")
-pub fn film_halation(camera: u32) -> f32 {
-    if camera_at(camera) is .Some(c) { c.film().halation } else { -1.0 }
-}
-
-/// Develops a frame in place, without the date or the frame. The live view has to look like this.
-@export("develop_frame")
-pub fn develop_frame(camera: u32, cube: [u8], mut pixels: [u8], width: u32, height: u32) -> i32 {
-    let .Some(c) = camera_at(camera) else { return BAD_CAMERA }
-    let .Some(look) = read_look(cube) else { return BAD_LOOK }
-    try { silverhour.develop(mut pixels, width.to_u64(), height.to_u64(), look, c.film())?; OK } catch {
+/// Works out the colour table for the GPU: 33x33x33 RGBA, red fastest.
+@export("bake_table")
+pub fn bake_table(filter: u32, tweaks: [f32], mut out: [f32]) -> i32 {
+    let all = silverhour.filters()
+    if filter.to_u64() >= all.len() { return BAD_FILTER }
+    if tweaks.len() != TWEAKS { return BAD_SIZE }
+    try { silverhour.bake(all[filter.to_u64()].film, colour_of(tweaks), mut out)?; OK } catch {
         silverhour.DevelopError.WrongSize { .. } => BAD_SIZE
     }
 }
 
-/// Takes a frame to a finished JPEG in `out`, and returns its length, or 0 when it could not.
-/// `date` is `yyyymmdd`, or 0 for none.
-@export("take_photo")
-pub fn take_photo(camera: u32, cube: [u8], pixels: [u8], width: u32, height: u32, date: u32, mut out: [u8]) -> u32 {
-    let .Some(c) = camera_at(camera) else { return 0 }
-    let .Some(look) = read_look(cube) else { return 0 }
-    let day: Option<silverhour.Date> = if date == 0 { .None } else {
-        .Some(silverhour.Date { year: date / 10000, month: date / 100 % 100, day: date % 100 })
+/// The 512x512 RGBA8 grain tile.
+@export("grain_tile")
+pub fn grain_tile(mut out: [u8]) -> u32 { give(silverhour.grain_tile().view_of(), mut out) }
+
+@export("grain_cell")
+pub fn grain_cell(width: u32, height: u32, size: f32) -> f32 { silverhour.grain_cell(width.to_u64(), height.to_u64(), size) }
+
+/// How many photo pixels one glow texel covers. The map is the photo's size divided by it, rounded up.
+@export("glow_scale")
+pub fn glow_scale(width: u32, height: u32) -> u32 { silverhour.glow_scale(width.to_u64(), height.to_u64()).to_u32() }
+
+@export("glow_map")
+pub fn glow_map(pixels: [u8], width: u32, height: u32, mut out: [f32]) -> i32 {
+    let glow = try { silverhour.Glow.of(pixels, width.to_u64(), height.to_u64())? } catch {
+        silverhour.DevelopError.WrongSize { .. } => return BAD_SIZE
     }
-    let jpeg: Vec<u8> = try {
-        let done = silverhour.finish(pixels.to_vec(), width.to_u64(), height.to_u64(), c, look, day)?
-        image.jpeg_encode_420(image.Image { w: done.width.to_u32(), h: done.height.to_u32(), pixels: done.pixels }, JPEG_QUALITY)?
-    } catch {
-        silverhour.DevelopError.WrongSize { .. } => return 0
+    if glow.texels.len() != out.len() { return BAD_SIZE }
+    for i in 0..out.len() { out[i] = glow.texels[i] }
+    OK
+}
+
+/// Where the date falls: writes left, top, right and bottom, and returns 0 when it doesn't fit the photo.
+@export("stamp_box")
+pub fn stamp_box(width: u32, height: u32, day: u32, mut out: [u32]) -> u32 {
+    let .Some(date) = date_of(day) else { return 0 }
+    let .Some(stamp) = silverhour.Stamp.of(width.to_u64(), height.to_u64(), date) else { return 0 }
+    let reach = stamp.reach(width.to_u64(), height.to_u64())
+    for i in 0..4u64 { out[i] = reach[i].to_u32() }
+    1
+}
+
+/// Fills the box from `stamp_box` with the date's light, a byte for each pixel. A byte is the light's square root,
+/// so the faint edge of the glow doesn't show steps.
+@export("stamp_mask")
+pub fn stamp_mask(width: u32, height: u32, day: u32, mut out: [u8]) -> i32 {
+    let .Some(date) = date_of(day) else { return BAD_SIZE }
+    let .Some(stamp) = silverhour.Stamp.of(width.to_u64(), height.to_u64(), date) else { return BAD_SIZE }
+    let box = stamp.reach(width.to_u64(), height.to_u64())
+    let wide = box[2] - box[0]
+    if out.len() != wide * (box[3] - box[1]) { return BAD_SIZE }
+    for i in 0..out.len() { out[i] = (std.f32.sqrt(stamp.at(box[0] + i % wide, box[1] + i / wide)) * 255.0 + 0.5).to_u8() }
+    OK
+}
+
+fn recipe_of(filter: u32, tweaks: [f32], day: u32) -> Option<silverhour.Recipe> {
+    let all = silverhour.filters()
+    if filter.to_u64() >= all.len() || tweaks.len() != TWEAKS { return .None }
+    let table: Vec<f32> = Vec.with_capacity<f32>(silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4)
+    for _ in 0..silverhour.SIDE * silverhour.SIDE * silverhour.SIDE * 4 { table.push(0.0) }
+    let film = all[filter.to_u64()].film
+    try { silverhour.bake(film, colour_of(tweaks), mut table)? } catch { silverhour.DevelopError.WrongSize { .. } => return .None }
+    .Some(silverhour.Recipe { table, effects: effects_of(tweaks), mono: film.mono, date: date_of(day) })
+}
+
+fn develop_in_place(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
+    let .Some(recipe) = recipe_of(filter, tweaks, day) else { return BAD_FILTER }
+    try { silverhour.develop(mut pixels, width.to_u64(), height.to_u64(), recipe)?; OK } catch {
+        silverhour.DevelopError.WrongSize { .. } => BAD_SIZE
+    }
+}
+
+/// Develops a photo in place, without a frame. The preview has to look like this.
+@export("develop_photo")
+pub fn develop_photo(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32) -> i32 {
+    develop_in_place(filter, tweaks, mut pixels, width, height, day)
+}
+
+fn send(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
+    let frames = silverhour.Frame.all()
+    if frame.to_u64() >= frames.len() || develop_in_place(filter, tweaks, mut pixels, width, height, day) != OK { return 0 }
+    let done = silverhour.mount(silverhour.Picture { pixels: pixels.to_vec(), width: width.to_u64(), height: height.to_u64() }, frames[frame.to_u64()])
+    let jpeg: Vec<u8> = try { image.jpeg_encode(image.Image { w: done.width.to_u32(), h: done.height.to_u32(), pixels: done.pixels }, JPEG_QUALITY)? } catch {
         image.Error.Malformed => return 0
         image.Error.Unsupported => return 0
         image.Error.PixelLimit { .. } => return 0
     }
-    if jpeg.len() > out.len() { return 0 }
-    for i in 0..jpeg.len() { out[i] = jpeg[i] }
-    jpeg.len().to_u32()
+    give(jpeg.view_of(), mut out)
+}
+
+/// Develops and frames a photo, writes it to `out` as a JPEG, and returns its length, or 0 when it could not.
+/// `day` is `yyyymmdd`, or 0 for no date.
+@export("export_photo")
+pub fn export_photo(filter: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
+    send(filter, tweaks, mut pixels, width, height, day, frame, mut out)
 }

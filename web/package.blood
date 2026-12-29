@@ -6,8 +6,7 @@ Package {
     test_caps: []
     deps: [
         Dep { name: "silverhour", source: .Path { path: "../core" } }
-        Dep { name: "color", source: .Blood }
         Dep { name: "image", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["bake_look", "film_grain", "film_halation", "develop_frame", "take_photo"] }
+    ffi: Ffi { symbols: ["filter_list", "frame_list", "bake_table", "grain_tile", "grain_cell", "glow_scale", "glow_map", "stamp_box", "stamp_mask", "develop_photo", "export_photo"] }
 }
