@@ -1,7 +1,6 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="art/logo-dark.svg">
-  <img src="art/logo-light.svg" alt="Silverhour" width="360">
-</picture>
+<img src="art/icon.webp" alt="" width="160">
+
+# Silverhour
 
 Make your photos look like they came from an old camera. It runs in your browser, and your photos never leave your device.
 
