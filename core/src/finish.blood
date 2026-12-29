@@ -99,20 +99,21 @@ pub fn Frame.card(frame: Frame) -> [u8; 3] {
     }
 }
 
-pub fn mount(move picture: Picture, frame: Frame) -> Picture {
-    if frame == Frame.None { return picture }
-    let short = std.num.min<u64>(picture.width, picture.height).to_f32()
+/// Puts straight RGBA8 `pixels` on their card.
+pub fn mount(pixels: [u8], width: u64, height: u64, frame: Frame) -> Picture {
+    if frame == Frame.None { return Picture { pixels: pixels.to_vec(), width, height } }
+    let short = std.num.min<u64>(width, height).to_f32()
     let edges = frame.edges()
     let side = (edges[0] * short + 0.5).to_u64()
-    let w = picture.width + 2 * side
-    let h = picture.height + side + (edges[1] * short + 0.5).to_u64()
+    let w = width + 2 * side
+    let h = height + side + (edges[1] * short + 0.5).to_u64()
     let card = frame.card()
     let out: Vec<u8> = Vec.with_capacity<u8>(w * h * 4)
     for y in 0..h {
         for x in 0..w {
-            if x >= side && x < side + picture.width && y >= side && y < side + picture.height {
-                let p = ((y - side) * picture.width + x - side) * 4
-                for c in 0..4u64 { out.push(picture.pixels[p + c]) }
+            if x >= side && x < side + width && y >= side && y < side + height {
+                let p = ((y - side) * width + x - side) * 4
+                for c in 0..4u64 { out.push(pixels[p + c]) }
             } else {
                 for c in 0..3u64 { out.push(card[c]) }
                 out.push(255)

@@ -62,6 +62,24 @@ main { display: grid; min-height: 0; grid-template: "shelf stage panel" minmax(0
 .near #view { image-rendering: auto; }
 #compare { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); height: 34px; padding: 0 16px; border-radius: 99px; background: rgba(20, 20, 20, .72); color: #eee; user-select: none; -webkit-user-select: none; touch-action: none; white-space: nowrap; }
 #compare:hover { background: rgba(40, 40, 40, .85); }
+#box { position: absolute; cursor: move; touch-action: none; box-shadow: 0 0 0 1px #fff, 0 0 0 200vmax rgba(15, 15, 15, .72); background: linear-gradient(to right, transparent calc(33.33% - .5px), rgba(255, 255, 255, .45) 0 calc(33.33% + .5px), transparent 0 calc(66.67% - .5px), rgba(255, 255, 255, .45) 0 calc(66.67% + .5px), transparent 0), linear-gradient(transparent calc(33.33% - .5px), rgba(255, 255, 255, .45) 0 calc(33.33% + .5px), transparent 0 calc(66.67% - .5px), rgba(255, 255, 255, .45) 0 calc(66.67% + .5px), transparent 0); }
+#card:has(#box) { cursor: default; }
+/* A finger can miss the box by a little and still hold it. */
+#box::before { content: ""; position: absolute; inset: -18px; }
+#box i { position: absolute; }
+#box .n, #box .s { left: 28px; right: 28px; height: 36px; cursor: ns-resize; }
+#box .w, #box .e { top: 28px; bottom: 28px; width: 36px; cursor: ew-resize; }
+#box :is(.nw, .ne, .sw, .se) { width: 46px; height: 46px; cursor: nwse-resize; }
+#box :is(.ne, .sw) { cursor: nesw-resize; }
+#box :is(.n, .nw, .ne) { top: -18px; }
+#box :is(.s, .sw, .se) { bottom: -18px; }
+#box :is(.w, .nw, .sw) { left: -18px; }
+#box :is(.e, .ne, .se) { right: -18px; }
+#box :is(.nw, .ne, .sw, .se)::after { content: ""; position: absolute; width: 20px; height: 20px; border: 0 solid #fff; }
+#box .nw::after { left: 15px; top: 15px; border-width: 3px 0 0 3px; }
+#box .ne::after { right: 15px; top: 15px; border-width: 3px 3px 0 0; }
+#box .sw::after { left: 15px; bottom: 15px; border-width: 0 0 3px 3px; }
+#box .se::after { right: 15px; bottom: 15px; border-width: 0 3px 3px 0; }
 #badge { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: rgba(0, 0, 0, .72); padding: 5px 12px; border-radius: 99px; font-weight: 500; }
 #empty { position: absolute; inset: 0; overflow-y: auto; display: none; padding: 24px max(24px, calc(50% - 470px)) 32px; touch-action: auto; }
 .start { border: 1px dashed #3c3c3c; border-radius: 14px; padding: 28px 24px; text-align: center; transition: border-color .15s, background .15s; }
@@ -105,6 +123,16 @@ summary::after { content: ""; width: 7px; height: 7px; border: solid var(--soft)
 [open] summary::after { transform: translateY(2px) rotate(225deg); }
 #reset { width: 100%; height: 40px; margin-top: 16px; border-radius: var(--round); background: var(--raised); color: var(--ink); }
 #reset:hover { background: #2c2c2c; }
+
+#trim { display: grid; gap: 20px; }
+#trim h2 { margin: 0; }
+.shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.shapes button { height: 36px; border-radius: var(--round); background: var(--raised); color: var(--soft); }
+.shapes [aria-pressed=true] { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+#trim .row { justify-content: stretch; }
+#trim .row button { flex: 1; }
+#trim .quiet { background: var(--raised); color: var(--ink); }
+#trim .slider span:last-of-type { font-variant-numeric: tabular-nums; }
 
 .slider { --thumb: 8px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 46px; align-items: center; gap: 10px; height: 32px; }
 
@@ -198,6 +226,15 @@ dialog .check { margin-top: 14px; }
   .film span { grid-area: words; font-size: 11px; padding: 8px 10px; }
   .section { border: 0; padding: 14px 20px; }
   .section h2 { display: none; }
+  main:has(#trim) #panel { display: block !important; }
+  main:has(#trim) :is(#shelf, #foot) { display: none; }
+  main:has(#trim) #tabs { visibility: hidden; }
+  main .section#trim { display: grid !important; gap: 14px; padding: 14px 16px; }
+  .shapes { grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .shapes button { font-size: 12px; height: 40px; }
+  #trim .slider.simple { grid-template: "name track more" 44px / 88px minmax(0, 1fr) 48px; }
+  #trim .slider span:first-of-type { display: none; }
+  #trim .row button { height: 44px; }
   .slider.simple { grid-template: "name less track more" 44px / 84px 50px minmax(0, 1fr) 54px; }
   .simple + .simple { margin-top: 0; }
   .slider.simple input[type=range] { height: 44px; }

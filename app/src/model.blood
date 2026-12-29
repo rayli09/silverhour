@@ -74,6 +74,7 @@ pub struct Edit {
     pub frame: u32
     /// Quarter turns.
     pub turns: u32
+    pub crop: Crop
     /// `yyyymmdd`, or 0 for no date.
     pub day: u32
     pub tweaks: [i16; 14]
@@ -102,10 +103,13 @@ pub fn frame_of(camera: u32) -> u32 {
 /// The film a camera comes with.
 pub fn loaded(camera: u32) -> u32 { silverhour.cameras()[camera.to_u64()].films[0] }
 
-pub fn Edit.fresh(camera: u32, film: u32) -> Edit { Edit { camera, film, frame: frame_of(camera), turns: 0, day: 0, tweaks: tweaks_of(camera, film) } }
+pub fn Edit.fresh(camera: u32, film: u32) -> Edit { Edit { camera, film, frame: frame_of(camera), turns: 0, crop: Crop.whole(), day: 0, tweaks: tweaks_of(camera, film) } }
 
-/// Whether nothing but the camera, the film and the turn was changed.
-pub fn Edit.is_plain(e: Edit) -> bool { Edit { turns: e.turns, ..Edit.fresh(e.camera, e.film) } == e }
+/// Whether nothing but the camera, the film and the crop was changed.
+pub fn Edit.is_plain(e: Edit) -> bool { e.untouched() == e }
+
+/// The same photo and crop, on the film as it was made.
+pub fn Edit.untouched(e: Edit) -> Edit { Edit { turns: e.turns, crop: e.crop, ..Edit.fresh(e.camera, e.film) } }
 
 /// The same edit with another camera and film. Effects and the frame follow them, except the ones a person set.
 pub fn Edit.through(e: Edit, camera: u32, film: u32) -> Edit {
@@ -127,8 +131,7 @@ pub struct Size { pub width: u32, pub height: u32 }
 pub struct Photo {
     pub id: u32
     pub name: str
-    /// The preview and the file, before any turn.
-    pub preview: Size
+    /// Before any turn.
     pub full: Size
     /// The day it was taken, or the one a person typed.
     pub taken: u32
@@ -169,9 +172,25 @@ pub fn Size.turned(size: Size, turns: u32) -> Size {
     if turns % 2 == 1 { Size { width: size.height, height: size.width } } else { size }
 }
 
+/// Which picture of a photo to draw: the finished one, the original, or the whole photo to crop.
+@derive(Copy, Eq, Show)
+pub enum Look { Finished, Original, Whole }
+
+/// The crop screen.
+@derive(Copy, Eq, Show)
+pub struct Cropping {
+    /// The place of the shape in `shapes()`.
+    pub shape: u32
+    /// The box to go back to when there is room again, and the crop it was last made into.
+    pub want: Box
+    pub made: Crop
+    /// The part of the box that is held, where the finger went down, and the box at that moment.
+    pub held: Option<(Grip, f64, f64, Box)>
+}
+
 /// What the canvas shows right now. It can be a moment behind the edit.
 @derive(Copy, Eq, Show)
-pub struct Shown { pub id: u32, pub turns: u32, pub plain: bool }
+pub struct Shown { pub id: u32, pub view: Look, pub size: Size }
 
 /// A press on the photo.
 @derive(Copy, Eq, Show)
@@ -194,6 +213,7 @@ pub struct State {
     pub spot_x: f64
     pub spot_y: f64
     pub drag: Option<Drag>
+    pub cropping: Option<Cropping>
     pub focus: Focus
     /// What is being typed next to a slider: the tweak and the text.
     pub draft: Option<(u64, str)>
@@ -208,6 +228,8 @@ pub struct State {
     pub size: u32
     pub every: bool
     pub busy: bool
+    /// The photos are developed and wait for a press to share them.
+    pub ready: bool
     pub save_note: str
     /// Why the app could not start.
     pub trouble: str
@@ -218,8 +240,8 @@ pub struct State {
 pub fn State.new() -> State {
     State {
         photos: [], at: 0, shown: .None, comparing: false, stage: web.ResizeEvent { width: 0.0, height: 0.0, dpr: 1.0 },
-        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
-        status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, save_note: "", trouble: "", asked: ""
+        near: false, spot_x: 0.5, spot_y: 0.5, drag: .None, cropping: .None, focus: .Page, draft: .None, runs: 0, trying: .None, tab: 0,
+        status: "", status_id: 0, saving: false, size: 0, every: false, busy: false, ready: false, save_note: "", trouble: "", asked: ""
     }
 }
 
@@ -240,9 +262,9 @@ const MOST_PIXELS: f64 = 48000000.0
 pub struct Output { pub name: str, pub long: u32, pub size: Size }
 
 pub fn outputs(photo: Photo) -> Vec<Output> {
-    let full = photo.full.turned(photo.edit.turns)
-    let w = full.width.to_f64()
-    let h = full.height.to_f64()
+    let kept = photo.edit.crop.box(photo.full.turned(photo.edit.turns))
+    let w = kept.width
+    let h = kept.height
     let long = std.f64.max(w, h)
     let out: Vec<Output> = []
     for (name, most) in [("Full size", 0u32), ("Large", 3000u32), ("For sharing", 1600u32)] {
@@ -266,19 +288,20 @@ fn spot(room: f64, size: f64, at: f64) -> f64 {
 pub fn place(s: State) -> Option<(Place, silverhour.Frame)> {
     let .Some(shown) = s.shown else { return .None }
     let .Some(i) = s.find(shown.id) else { return .None }
-    let frame = silverhour.Frame.all()[if shown.plain { 0u64 } else { s.photos[i].edit.frame.to_u64() }]
-    let size = s.photos[i].preview.turned(shown.turns)
-    let pw = size.width.to_f64()
-    let ph = size.height.to_f64()
+    let frame = silverhour.Frame.all()[if shown.view == .Finished { s.photos[i].edit.frame.to_u64() } else { 0u64 }]
+    let pw = shown.size.width.to_f64()
+    let ph = shown.size.height.to_f64()
     let short = std.f64.min(pw, ph)
     let edges = frame.edges()
     let side = edges[0].to_f64() * short
     let w = pw + side * 2.0
     let h = ph + side + edges[1].to_f64() * short
-    let gap: f64 = if s.stage.width < 700.0 { 12.0 } else { 28.0 }
+    let gap: f64 = if s.stage.width < 700.0 { if s.cropping is .Some(_) { 20.0 } else { 12.0 } } else { 28.0 }
     // The button under the photo gets its own strip, unless the photo is close up.
     let high = if s.near { s.stage.height } else { s.stage.height - 44.0 }
-    let fit = std.f64.min((s.stage.width - gap * 2.0) / w, (high - gap * 2.0) / h)
+    // A tilted photo needs more room.
+    let (wide, tall) = if shown.view == .Whole { needs(Box { x: 0.0, y: 0.0, width: w, height: h }, s.photos[i].edit.crop.tilt) } else { (w, h) }
+    let fit = std.f64.min((s.stage.width - gap * 2.0) / wide, (high - gap * 2.0) / tall)
     if fit <= 0.0 { return .None }
     let scale = if s.near { std.f64.max(1.0 / s.stage.dpr, fit * 2.0) } else { fit }
     .Some((Place {

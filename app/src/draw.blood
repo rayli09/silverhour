@@ -90,7 +90,7 @@ fn draw_header(s: State, mut v: web.View<Msg>) {
             v.role("toolbar")
             v.aria_label("Photo")
             tool(mut v, Tool { id: "add", label: "Add", title: "", path: "M10 4v12M4 10h12", msg: .AddPhotos }, .Ready)
-            tool(mut v, Tool { id: "turn", label: "Rotate", title: "R", path: "M15.5 10a5.5 5.5 0 1 1-1.7-4M14.5 2.8v3.6h-3.6", msg: .Turn }, .Ready)
+            tool(mut v, Tool { id: "crop", label: "Crop", title: "C", path: "M6 2.5V14h11.5M2.5 6H14v11.5", msg: if s.cropping is .Some(_) { .CropEnd } else { .CropStart } }, .Ready)
             tool(mut v, Tool { id: "undo", label: "Undo", title: "Ctrl or ⌘ Z", path: "M7.5 4 4 7.5 7.5 11M4.5 7.5H12a4 4 0 0 1 0 8H8", msg: .Undo }, if undo { .Ready } else { .Off })
             tool(mut v, Tool { id: "redo", label: "Redo", title: "Shift with undo", path: "M12.5 4 16 7.5 12.5 11M15.5 7.5H8a4 4 0 0 0 0 8h4", msg: .Redo }, if redo { .Ready } else { .Hidden })
         }
@@ -182,6 +182,8 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
             }
             .None => ("visibility:hidden", "")
         }
+        let whole = match s.shown { .Some(shown) => shown.view == .Whole && s.cropping is .Some(_), .None => false }
+        if whole { view = "$view;transform:rotate(${s.edit().crop.tilt.to_f64() / 10.0}deg)" }
         let held = match s.drag { .Some(d) => d.moved, .None => false }
         v.div { v =>
             v.id("card")
@@ -198,12 +200,14 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
                 v.style_attr(view)
                 v.hook("silverhour")
             }
+            if whole { draw_box(s.edit().crop, mut v) }
         }
         draw_start(s, mut v)
-        let plain = match s.shown { .Some(shown) => shown.plain, .None => false }
+        let plain = match s.shown { .Some(shown) => shown.view == .Original, .None => false }
         v.p { v => v.id("badge"); v.hidden(!plain); v.text("Original") }
         v.button { v =>
             v.id("compare")
+            v.hidden(s.cropping is .Some(_))
             v.title_attr("Space")
             v.on_pointer_down(.CompareStart)
             v.on_pointer_up(.CompareEnd)
@@ -213,6 +217,83 @@ fn draw_stage(s: State, mut v: web.View<Msg>) {
             v.text("Hold to see the original")
         }
     }
+}
+
+fn percent(n: i32) -> f64 { n.to_f64() / 1000.0 }
+
+/// The box around what is kept. Its sides are in parts of the photo, so it follows any size on screen.
+fn draw_box(crop: Crop, mut v: web.View<Msg>) {
+    let w = percent(crop.width)
+    let h = percent(crop.height)
+    v.div { v =>
+        v.id("box")
+        v.style_attr("left:${50.0 + percent(crop.x) - w / 2.0}%;top:${50.0 + percent(crop.y) - h / 2.0}%;width:$w%;height:$h%")
+        v.on_pointer_down(.Hold)
+        v.on_pointer_move(.Pull)
+        v.on_pointer_up(.LetGo)
+        v.on_pointer_cancel(.LetGo)
+        for corner in ["nw", "n", "ne", "w", "e", "sw", "s", "se"] { v.el("i") { v => v.class(corner) } }
+    }
+}
+
+/// Crop, straighten and rotate.
+fn draw_trim(s: State, now: Cropping, mut v: web.View<Msg>) {
+    let crop = s.edit().crop
+    let size = lying(s)
+    let upright = size.height > size.width
+    v.section { v =>
+        v.class("section")
+        v.id("trim")
+        v.h2 { v => v.text("Crop") }
+        v.div { v =>
+            v.class("shapes")
+            v.role("group")
+            v.aria_label("Shape")
+            let i: u32 = 0
+            for (flat, tall, _) in shapes() {
+                v.button { v =>
+                    v.data("shape", "$i")
+                    v.aria("pressed", flag(now.shape == i))
+                    v.on_click(.Shape(i))
+                    v.text(if upright { tall } else { flat })
+                }
+                i += 1
+            }
+        }
+        let at = (crop.tilt + MOST_TILT).to_f64() / (MOST_TILT * 2).to_f64()
+        v.div { v =>
+            v.class("slider simple${if crop.tilt == 0 { "" } else { " changed" }}")
+            v.data("key", "tilt")
+            v.label { v => v.attr("for", "s-tilt"); v.text("Straighten") }
+            v.input { v =>
+                v.type_attr("range")
+                v.id("s-tilt")
+                v.attr("min", "-20")
+                v.attr("max", "20")
+                v.attr("step", "0.1")
+                v.aria("valuetext", degrees(crop.tilt))
+                v.style_attr("--from:${edge(std.f64.min(at, 0.5))};--to:${edge(std.f64.max(at, 0.5))}")
+                v.value_prop("${crop.tilt.to_f64() / 10.0}")
+                v.on_pointer_down(.SlideHold)
+                v.on_input(.Tilt)
+                v.on_change(.SlideHold)
+            }
+            v.span { _ => () }
+            v.span { v => v.text(degrees(crop.tilt)) }
+        }
+        v.div { v =>
+            v.class("row")
+            v.button { v => v.id("turn"); v.class("quiet"); v.title_attr("R"); v.on_click(.Turn); v.text("Rotate") }
+            v.button { v => v.id("uncrop"); v.class("quiet"); v.disabled(crop == Crop.whole()); v.on_click(.CropReset); v.text("Reset") }
+            v.button { v => v.id("cropped"); v.class("main"); v.on_click(.CropEnd); v.text("Done") }
+        }
+    }
+}
+
+/// Tenths of a degree, such as `-1.5°`.
+pub fn degrees(tilt: i32) -> str {
+    let n = std.i32.abs(tilt)
+    "${if tilt < 0 { "−" } else { "" }}${n / 10}.${n % 10}°"
 }
 
 /// The screen before the first photo.
@@ -366,6 +447,7 @@ fn draw_panel(s: State, mut v: web.View<Msg>) {
     v.aside { v =>
         v.id("panel")
         v.aria_label("Adjustments")
+        if s.cropping is .Some(now) { draw_trim(s, now, mut v); return }
         section(mut v, 2) { v => for one in simple() { draw_slider(s, edit, home, one, mut v) } }
         section(mut v, 3) { v =>
             v.h2 { v => v.text("Frame") }
@@ -470,7 +552,7 @@ fn draw_save(s: State, mut v: web.View<Msg>) {
                     v.type_attr("button")
                     v.disabled(s.busy)
                     v.on_click(.Save)
-                    v.text("Save JPEG")
+                    v.text(if s.ready { "Save to Photos" } else if s.busy { "Developing…" } else { "Save JPEG" })
                 }
             }
         }

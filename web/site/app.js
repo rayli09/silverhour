@@ -23,12 +23,11 @@ function hire() {
     if (error) fail(new Error(error)); else done(value);
   };
   worker.onerror = () => { for (const { fail } of waiting.values()) fail(new Error('The film core could not start. Reload the page to try again.')); waiting.clear(); };
-  return (job, ...args) => new Promise((done, fail) => { waiting.set(++last, { done, fail }); worker.postMessage({ id: last, job, args }); });
+  const ask = (job, ...args) => new Promise((done, fail) => { waiting.set(++last, { done, fail }); worker.postMessage({ id: last, job, args }); });
+  ask.dismiss = () => worker.terminate();
+  return ask;
 }
 const ask = hire();
-/** Exports get their own worker, so sliders keep working during a long one. */
-let printer;
-const print = (...args) => (printer ??= hire())(...args);
 
 const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
 function copy(from, to) {
@@ -38,28 +37,41 @@ function copy(from, to) {
 
 // Photos
 
-/** By the id the interface knows them by: the file, its pixels, and what was made from them. */
+/** By the id the interface knows them by: the file, a small finished copy, and the colours of its film. */
 const photos = new Map();
 let last = 0;
 const dayOf = (time) => { const d = new Date(time); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 
-async function ready(photo, turns) {
-  if (photo.turned === turns) return;
-  [photo.preview, photo.thumb] = await ask('open', photo.file, turns, [PREVIEW, THUMB]);
-  photo.turned = turns;
+/** The last few pictures that were read from the files, newest last: `{ preview, thumb }`. More would fill a phone's memory. */
+const read = new Map();
+const nameOf = ({ turns, tilt, x, y, width, height }) => `${turns} ${tilt} ${x} ${y} ${width} ${height}`;
+const WHOLE = { turns: 0, tilt: 0, x: 0, y: 0, width: 1, height: 1 };
+/** The part of a photo that `shape` keeps, ready to draw. */
+async function printOf(photo, shape) {
+  const key = `${photo.id} ${nameOf(shape)}`;
+  let print = read.get(key);
+  if (!print) {
+    const [preview, thumb] = await ask('open', photo.file, shape, [PREVIEW, THUMB]);
+    print = { preview, thumb };
+  }
+  read.delete(key);
+  read.set(key, print);
+  if (read.size > 4) read.delete(read.keys().next().value);
+  return print;
 }
 /** Opens files. `look` is the camera and film to open them in, when it isn't up to the interface. */
 async function add(files, look = '') {
   await started;
   let first = 1;
   for (const file of files) {
-    const photo = { file, icon: canvas(96, 96) };
-    try { await ready(photo, 0); } catch (error) { tell('say', `${file.name}: ${error.message}`); continue; }
+    const photo = { id: ++last, file, icon: canvas(96, 96) };
+    let print;
+    try { print = await printOf(photo, WHOLE); } catch (error) { tell('say', `${file.name}: ${error.message}`); continue; }
+    const { pixels, width, height, full } = print.thumb;
     // Shows itself plain until it is looked at.
-    copy(await createImageBitmap(new ImageData(new Uint8ClampedArray(photo.thumb.pixels), photo.thumb.width, photo.thumb.height)), photo.icon);
-    photos.set(++last, photo);
-    const { width, height, full } = photo.preview;
-    tell('opened', [last, width, height, ...full, dayOf(file.lastModified || Date.now()), first, look, file.name.replaceAll('\n', ' ')].join('\n'));
+    copy(await createImageBitmap(new ImageData(new Uint8ClampedArray(pixels), width, height)), photo.icon);
+    photos.set(photo.id, photo);
+    tell('opened', [photo.id, ...full, dayOf(file.lastModified || Date.now()), first, look, file.name.replaceAll('\n', ' ')].join('\n'));
     first = 0;
   }
 }
@@ -89,10 +101,11 @@ async function cellOf(photo, size) {
   return cells.get(key);
 }
 
-/** Reads one edit the interface sent. Its tweaks are in hundredths. */
+/** Reads one edit the interface sent. `look` is 0 for the finished picture, 1 for the original and 2 for the whole photo to crop. */
 function edit(line) {
-  const [id, turns, plain, camera, roll, day, frame, ...tweaks] = line.split(' ').map(Number);
-  return { id, turns, plain, camera, film: roll, day, frame, tweaks: Object.fromEntries(TWEAKS.map((name, i) => [name, tweaks[i] / 100])) };
+  const [id, look, turns, tilt, x, y, width, height, camera, roll, day, frame, ...tweaks] = line.split(' ').map(Number);
+  const shape = { turns, tilt: tilt / 1800 * Math.PI, x: x / 1e5, y: y / 1e5, width: width / 1e5, height: height / 1e5 };
+  return { id, look, shape, camera, film: roll, day, frame, tweaks: Object.fromEntries(TWEAKS.map((name, i) => [name, tweaks[i] / 100])) };
 }
 
 /** Draws the newest edit. While one drawing is under way, later calls only ask for another. */
@@ -109,60 +122,86 @@ async function refresh() {
   } catch (error) { tell('say', error.message); } finally { drawing = false; delete document.body.dataset.busy; }
 }
 async function draw(edit, photo) {
-  const { id, turns, plain, camera, film: roll, day, tweaks } = edit;
-  await ready(photo, turns);
+  const { id, look, shape, camera, film: roll, day, tweaks } = edit, plain = look === 1;
+  const print = await printOf(photo, shape), { preview, thumb } = print;
   const key = `${roll} ${TWEAKS.slice(0, 9).map((name) => tweaks[name])}`;
   if (!plain && photo.tableKey !== key) { photo.table = await ask('table', roll, tweaks); photo.tableKey = key; }
-  const stampKey = `${turns} ${day}`;
-  if (day && photo.stampKey !== stampKey) { photo.stamp = await ask('stamp', photo.preview.width, photo.preview.height, day); photo.stampKey = stampKey; }
+  if (day && print.day !== day) { print.stamp = await ask('stamp', preview.width, preview.height, day); print.day = day; }
   const table = plain ? await stocked(cameras[0][0]) : photo.table, { mono } = cameras[camera].find((one) => one.film === roll), fx = plain ? NO_EFFECTS : tweaks;
-  const [cell, smallCell] = [await cellOf(photo.preview, fx.grainSize), await cellOf(photo.thumb, fx.grainSize)];
+  const [cell, smallCell] = [await cellOf(preview, fx.grainSize), await cellOf(thumb, fx.grainSize)];
   if (want.id !== id) return;
 
-  film.setPhoto(photo.preview);
+  film.setPhoto(preview);
   film.setTable(table);
-  film.setStamp(day ? photo.stamp : null);
+  film.setStamp(day ? print.stamp : null);
   film.draw(fx, mono, cell);
-  tell('shown', `${id}\n${turns}\n${plain}`);
-  if (plain) return;
+  tell('shown', `${id}\n${look}\n${preview.width}\n${preview.height}`);
+  if (look) return;
 
   // The tray wants a small copy.
-  small.setPhoto(photo.thumb);
+  small.setPhoto(thumb);
   small.setTable(table);
   small.draw({ ...fx, grain: 0 }, mono, smallCell);
   copy(small.canvas, photo.icon);
   const shown = document.querySelector(`[data-photo="${id}"]`);
   if (shown) copy(photo.icon, shown);
-  if (rack !== `${id} ${turns} ${camera}`) await showRack(edit, photo);
+  if (rack !== `${id} ${nameOf(shape)} ${camera}`) await showRack(edit, thumb);
 }
 
 /** Shows the photo on every film the camera takes, and as it came. `rack` is what is on show now. */
 let rack = '';
-async function showRack({ id, turns, camera }, photo) {
-  const cell = await cellOf(photo.thumb, 0);
+async function showRack({ id, shape, camera }, thumb) {
+  const cell = await cellOf(thumb, 0);
   for (const loaded of [cameras[0][0], ...(camera ? cameras[camera] : [])]) {
     const table = await stocked(loaded);
     if (again) return;
-    small.setPhoto(photo.thumb);
+    small.setPhoto(thumb);
     small.setTable(table);
     small.draw({ ...loaded.effects, grain: 0 }, loaded.mono, cell);
     copy(small.canvas, $(loaded.film ? `roll-${loaded.film}` : 'bare'));
   }
-  rack = `${id} ${turns} ${camera}`;
+  rack = `${id} ${nameOf(shape)} ${camera}`;
 }
-/** Develops photos in full and downloads them. */
+
+// Saving
+
+/** iPhones put downloads in Files. Sharing is the way into Photos there. */
+const shares = (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) && 'canShare' in navigator;
+/** Photos that are developed and wait to be shared. */
+let done = [];
+
+/** Develops photos in full and saves them. */
 async function save([most, ...jobs]) {
+  // Its own worker, so sliders keep working during a long save. It goes when it is done, because its memory never shrinks.
+  const print = hire();
+  done = [];
   try {
+    await ask('forget');
     for (const [i, job] of jobs.entries()) {
       if (jobs.length > 1) tell('developing', `${i + 1}\n${jobs.length}`);
       const [line, name] = job.split('\t'), one = edit(line), { file } = photos.get(one.id);
-      const jpeg = await print('export', file, one.turns, Number(most) || Infinity, one);
-      const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' })), download: name });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      const jpeg = new File([await print('export', file, one.shape, Number(most) || Infinity, one)], name, { type: 'image/jpeg' });
+      if (shares) done.push(jpeg); else download(jpeg);
     }
-    tell('saved', jobs.length);
-  } catch (error) { tell('unsaved', error.message); }
+    if (shares) { tell('ready'); await share(); } else tell('saved', jobs.length);
+  } catch (error) { tell('unsaved', error.message); } finally { print.dismiss(); }
+}
+function download(file) {
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+async function share() {
+  if (!done.length) return;
+  if (!navigator.canShare({ files: done })) { done.forEach(download); tell('saved', done.length); done = []; return; }
+  try {
+    await navigator.share({ files: done });
+    tell('saved', done.length);
+    done = [];
+  } catch (error) {
+    // Either it was called off, or the browser wants a fresh press. The button for that is on screen.
+    if (error.name !== 'AbortError' && error.name !== 'NotAllowedError' && error.name !== 'InvalidStateError') tell('unsaved', error.message);
+  }
 }
 
 // What the interface can ask for
@@ -173,6 +212,7 @@ const orders = {
   sample: (data) => sample(...data.split('\n')),
   forget: (id) => photos.delete(Number(id)),
   save: (data) => save(data.split('\n')),
+  share: () => share(),
   dialog(what) { if (what === 'open') $('save').showModal(); else $('save').close(); },
   reveal: (selector) => document.querySelector(selector)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
 };
@@ -205,7 +245,7 @@ addEventListener('dblclick', (e) => { if (e.target.matches('.slider label, .slid
 addEventListener('focusin', (e) => { if (e.target.matches('.value')) e.target.select(); });
 addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.value')) e.target.blur(); });
 addEventListener('contextmenu', (e) => { if (e.target.id === 'compare') e.preventDefault(); });
-$('save').addEventListener('close', () => tell('closed'));
+$('save').addEventListener('close', () => { done = []; tell('closed'); });
 
 /** The interface. It can take clicks before the film core is there. */
 const up = steady('app.wasm').then((bytes) => WebAssembly.compile(bytes)).then((app) => mountWasm(app, document.body, { resume: true }))
@@ -214,7 +254,7 @@ const up = steady('app.wasm').then((bytes) => WebAssembly.compile(bytes)).then((
 const started = (async () => {
   const [about] = await Promise.all([ask('about'), up]);
   ({ cameras } = about);
-  film = new Film($('view'), about.tile);
+  film = new Film($('view'), about.tile, () => { if (want) refresh(); });
   small = new Film(canvas(1, 1), about.tile);
 })();
 // What people did while the page was still loading. The script in index.html kept it.

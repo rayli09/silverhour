@@ -6,6 +6,14 @@ namespace silverhour_app
 pub enum Msg {
     AddPhotos
     Turn
+    CropStart
+    CropEnd
+    CropReset
+    Shape(u32)
+    Tilt
+    Hold
+    Pull
+    LetGo
     Undo
     Redo
     Pick(u32)
@@ -87,12 +95,84 @@ fn load(mut s: State, film: u32) { let e = s.edit(); change(mut s, e.through(e.c
 fn turn(mut s: State) {
     let next = s.edit()
     next.turns = (next.turns + 1) % 4
+    next.crop = next.crop.turned()
     change(mut s, next, 0)
 }
+
+/// The photo's size as it lies now.
+fn lying(s: State) -> Size { s.photos[s.at].full.turned(s.edit().turns) }
+
+fn crop(mut s: State) {
+    if s.is_empty() { return }
+    s.near = false
+    s.comparing = false
+    let now = s.edit().crop
+    s.cropping = .Some(Cropping { shape: 0, want: now.box(lying(s)), made: now, held: .None })
+}
+
+fn cut(mut s: State, box: Box, tilt: i32, run: u32) {
+    let next = s.edit()
+    next.crop = box.crop(lying(s), tilt)
+    // A box that covers the photo is no crop, whatever rounding made of it.
+    let whole = Crop.whole()
+    if tilt == 0 && next.crop.width >= whole.width - 2 && next.crop.height >= whole.height - 2 { next.crop = whole }
+    change(mut s, next, run)
+}
+
+/// Straightens the photo. The box shrinks when it has to and grows back when it can.
+fn tilt(mut s: State, value: i32) {
+    let .Some(now) = s.cropping else { return }
+    // A small catch in the middle makes it easy to come back to.
+    let to = if std.i32.abs(value) < 4 { 0i32 } else { std.num.clamp(value, -MOST_TILT, MOST_TILT) }
+    let size = lying(s)
+    if s.edit().crop != now.made { now.want = s.edit().crop.box(size) }
+    cut(mut s, now.want.fitted(size, to), to, s.runs * 16)
+    now.made = s.edit().crop
+    s.cropping = .Some(now)
+}
+
+fn reshape(mut s: State, shape: u32) {
+    let .Some(now) = s.cropping else { return }
+    s.cropping = .Some(Cropping { shape, ..now })
+    let size = lying(s)
+    let ratio = ratio_of(shape, size)
+    let crop = s.edit().crop
+    if ratio > 0.0 { cut(mut s, crop.box(size).shaped(ratio, size, crop.tilt), crop.tilt, 0) }
+}
+
+/// Which side a press is near. A finger can be a little outside the box.
+fn side_of(at: f64, long: f64) -> i32 {
+    let near = std.f64.min(28.0, long / 3.0)
+    if at < near { -1 } else if at > long - near { 1 } else { 0 }
+}
+
+fn hold(mut s: State, p: web.PointerEvent, mut c: web.Cmds<Msg>) {
+    let .Some(now) = s.cropping else { return }
+    if p.buttons != 1 { return }
+    c.pointer_capture_sel("#box", p.pointer_id, true)
+    s.runs += 1
+    let grip = Grip { x: side_of(p.x, p.width), y: side_of(p.y, p.height) }
+    s.cropping = .Some(Cropping { held: .Some((grip, p.client_x, p.client_y, s.edit().crop.box(lying(s)))), ..now })
+}
+
+fn pull(mut s: State, p: web.PointerEvent) -> bool {
+    let .Some(now) = s.cropping else { return false }
+    let .Some((grip, x, y, from)) = now.held else { return false }
+    let .Some((card, _)) = place(s) else { return false }
+    let size = lying(s)
+    let scale = size.width.to_f64() / card.width
+    let tilt = s.edit().crop.tilt
+    cut(mut s, from.dragged(grip, (p.client_x - x) * scale, (p.client_y - y) * scale, ratio_of(now.shape, size), size, tilt), tilt, s.runs * 16)
+    true
+}
+
+/// Photos that were developed for other choices are of no use.
+fn unready(mut s: State) { if s.ready { s.ready = false; s.save_note = "" } }
 
 fn open(mut s: State, mut c: web.Cmds<Msg>, at: u64) {
     s.at = at
     s.near = false
+    s.cropping = .None
     s.draft = .None
     reveal(mut c, "#shot-${s.photos[at].id}")
     reveal(mut c, "#cameras [data-camera=${silverhour.cameras()[s.photos[at].edit.camera.to_u64()].id}]")
@@ -103,6 +183,7 @@ fn reveal(mut c: web.Cmds<Msg>, selector: str) { send(mut c, "reveal", selector)
 
 fn remove(mut s: State, mut c: web.Cmds<Msg>, id: u32) {
     let .Some(at) = s.find(id) else { return }
+    s.cropping = .None
     let _ = s.photos.remove(at) catch { NotFound { .. } => return }
     send(mut c, "forget", "$id")
     let left = s.photos.len()
@@ -120,16 +201,26 @@ fn closer(mut s: State, x: f64, y: f64) {
 
 fn ask_save(mut s: State, mut c: web.Cmds<Msg>) {
     if s.is_empty() { return }
+    s.cropping = .None
+    s.ready = false
     s.saving = true
     s.size = 0
     s.save_note = ""
     send(mut c, "dialog", "open")
 }
 
-/// One edit for the script: photo, turns, whether it is the original, camera, film, day, frame, then the tweaks.
-fn line_of(photo: Photo, plain: bool) -> str {
-    let e = if plain { Edit { turns: photo.edit.turns, ..Edit.fresh(0, 0) } } else { photo.edit }
-    let line = "${photo.id} ${e.turns} ${if plain { 1u32 } else { 0u32 }} ${e.camera} ${e.film} ${e.day} ${e.frame}"
+/// One edit for the script: photo, look, turns, the crop's five numbers, camera, film, day, frame, then the tweaks.
+fn line_of(photo: Photo, look: Look) -> str {
+    let e = photo.edit
+    let code: u32 = 0
+    match look {
+        .Finished => (),
+        .Original => { e = Edit { turns: e.turns, crop: e.crop, ..Edit.fresh(0, 0) }; code = 1 }
+        // Dark corners and the date belong to the finished picture.
+        .Whole => { e.crop = Crop.whole(); e.day = 0; e.tweaks[13] = 0; code = 2 }
+    }
+    let crop = e.crop
+    let line = "${photo.id} $code ${e.turns} ${crop.tilt} ${crop.x} ${crop.y} ${crop.width} ${crop.height} ${e.camera} ${e.film} ${e.day} ${e.frame}"
     for t in e.tweaks { line = "$line $t" }
     line
 }
@@ -143,12 +234,13 @@ pub fn save_name(photo: Photo) -> str {
 
 fn save(mut s: State, mut c: web.Cmds<Msg>) {
     if s.is_empty() || s.busy { return }
+    if s.ready { send(mut c, "share", ""); return }
     let sizes = outputs(s.photos[s.at])
     let long = if s.size.to_u64() < sizes.len() { sizes[s.size.to_u64()].long } else { 0u32 }
     let all = s.every && s.photos.len() > 1
     let job = "$long"
     for i in 0..s.photos.len() {
-        if all || i == s.at { job = "$job\n${line_of(s.photos[i], false)}\t${save_name(s.photos[i])}" }
+        if all || i == s.at { job = "$job\n${line_of(s.photos[i], .Finished)}\t${save_name(s.photos[i])}" }
     }
     s.busy = true
     s.save_note = "Developing"
@@ -170,7 +262,9 @@ fn day_of(text: str) -> u32 { (std.num.parse_u64(text.replace("-", "")) ?? 0).to
 
 /// Tells the script which picture to draw, when it is a new one.
 fn redraw(mut s: State, mut c: web.Cmds<Msg>) {
-    let want = if s.is_empty() { "" } else { line_of(s.photos[s.at], s.comparing) }
+    let want = if s.is_empty() { "" } else {
+        line_of(s.photos[s.at], if s.cropping is .Some(_) { .Whole } else if s.comparing { .Original } else { .Finished })
+    }
     if want == s.asked { return }
     if !want.is_empty() { send(mut c, "draw", want) }
     c.set_attr_sel("body", "data-view", if want.is_empty() { "empty" } else { "edit" })
@@ -182,6 +276,19 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
     match msg {
         .AddPhotos => { send(mut c, "choose", ""); return false }
         .Turn => turn(mut s),
+        .CropStart => crop(mut s),
+        .CropEnd => s.cropping = .None,
+        .CropReset => {
+            let next = s.edit()
+            next.crop = Crop.whole()
+            change(mut s, next, 0)
+            if s.cropping is .Some(now) { s.cropping = .Some(Cropping { shape: 0, ..now }) }
+        }
+        .Shape(shape) => reshape(mut s, shape),
+        .Tilt => tilt(mut s, rounded((std.num.parse_f64(ev.value) ?? 0.0) * 10.0)),
+        .Hold => { hold(mut s, web.PointerEvent.parse(ev.value), mut c); return false }
+        .Pull => if !pull(mut s, web.PointerEvent.parse(ev.value)) { return false },
+        .LetGo => if s.cropping is .Some(now) { s.cropping = .Some(Cropping { held: .None, ..now }) },
         .Undo => if !s.is_empty() { s.photos[s.at].undo() },
         .Redo => if !s.is_empty() { s.photos[s.at].redo() },
         .Pick(camera) => pick(mut s, camera),
@@ -220,7 +327,7 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
                 change(mut s, next, 0)
             }
         }
-        .StartOver => { let e = s.edit(); change(mut s, Edit { turns: e.turns, ..Edit.fresh(e.camera, e.film) }, 0) }
+        .StartOver => { let e = s.edit(); change(mut s, e.untouched(), 0) }
         .Open(id) => match s.find(id) { .Some(at) => open(mut s, mut c, at), .None => () },
         .Remove(id) => remove(mut s, mut c, id),
         .Try(i) => {
@@ -263,8 +370,8 @@ pub fn on(mut s: State, move msg: Msg, ev: web.Event, mut c: web.Cmds<Msg>) -> b
         .Cancel => s.drag = .None,
         .Tab(tab) => { s.tab = tab; c.set_attr_sel("body", "data-tab", tab_name(tab)) }
         .AskSave => ask_save(mut s, mut c),
-        .SaveSize(i) => s.size = i,
-        .SaveEvery => s.every = !s.every,
+        .SaveSize(i) => { s.size = i; unready(mut s) }
+        .SaveEvery => { s.every = !s.every; unready(mut s) }
         .Save => save(mut s, mut c),
     }
     redraw(mut s, mut c)
@@ -304,6 +411,11 @@ fn press_key(mut s: State, key: web.KeyEvent, tag: str, mut c: web.Cmds<Msg>) ->
     if typing || command || key.mods & web.MOD_ALT != 0 { return false }
     if name == "f" { next_film(mut s); return true }
     if name == "r" { turn(mut s); return true }
+    if name == "c" { if s.cropping is .Some(_) { s.cropping = .None } else { crop(mut s) }; return true }
+    if s.cropping is .Some(_) {
+        if name == "escape" || (name == "enter" && tag != "button") { s.cropping = .None; return true }
+        return false
+    }
     if name == "z" { closer(mut s, 0.5, 0.5); return true }
     if tag == "input" { return false }
     if name == " " && (tag != "button" || s.focus == .Compare) {
@@ -351,24 +463,27 @@ fn number(parts: Vec<str>, i: u64) -> u32 { if i < parts.len() { (std.num.parse_
 fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
     let parts = port.data.split("\n")
     match port.event {
-        // A photo was opened: id, preview size, full size, day, 1 for the first of its batch, its camera and film or nothing, name.
+        // A photo was opened: id, size, day, 1 for the first of its batch, its camera and film or nothing, name.
         "opened" => {
-            if parts.len() < 9 { return }
-            let given = parts[7].split(" ")
+            if parts.len() < 7 { return }
+            let given = parts[5].split(" ")
             let camera = number(given, 0)
             let edit = if given.len() == 2 && camera.to_u64() < silverhour.cameras().len() && takes(camera, number(given, 1)) {
                 Edit.fresh(camera, number(given, 1))
             } else { Edit.fresh(s.edit().camera, s.edit().film) }
             s.photos.push(Photo {
-                id: number(parts, 0), name: parts[8].clone(), preview: Size { width: number(parts, 1), height: number(parts, 2) },
-                full: Size { width: number(parts, 3), height: number(parts, 4) }, taken: number(parts, 5), edit,
+                id: number(parts, 0), name: parts[6].clone(), full: Size { width: number(parts, 1), height: number(parts, 2) }, taken: number(parts, 3), edit,
                 past: [], future: [], run: 0
             })
-            if parts[6] == "1" { open(mut s, mut c, s.photos.len() - 1) }
+            if parts[4] == "1" { open(mut s, mut c, s.photos.len() - 1) }
         }
         "tried" => s.trying = .None,
         "say" => say(mut s, mut c, port.data),
-        "shown" => s.shown = .Some(Shown { id: number(parts, 0), turns: number(parts, 1), plain: number(parts, 2) == 1 }),
+        // The canvas was drawn: id, look, size.
+        "shown" => s.shown = .Some(Shown {
+            id: number(parts, 0), view: match number(parts, 1) { 1 => .Original, 2 => .Whole, _ => .Finished }
+            size: Size { width: number(parts, 2), height: number(parts, 3) }
+        }),
         "home" => {
             let at = number(parts, 0).to_u64()
             if at < TWEAKS { tweak(mut s, at, own_tweaks(s)[at].to_i32(), 0) }
@@ -380,8 +495,10 @@ fn heard(mut s: State, port: web.PortEvent, mut c: web.Cmds<Msg>) {
             let n = number(parts, 0)
             say(mut s, mut c, if n > 1 { "Saved $n photos" } else { "Saved" })
         }
+        // An iPhone only shares after a press, and developing can outlast the last one.
+        "ready" => { s.busy = false; s.ready = true; s.save_note = "Ready. Choose Save Image to put it in Photos." }
         "unsaved" => { s.busy = false; s.save_note = port.data.clone() }
-        "closed" => s.saving = false,
+        "closed" => { s.saving = false; s.ready = false; s.save_note = "" }
         "trouble" => s.trouble = port.data.clone(),
         _ => (),
     }

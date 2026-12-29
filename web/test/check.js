@@ -214,7 +214,9 @@ try {
   await page.click('.shot:nth-child(2) button');
   await settled(page);
   assert.equal(await page.getAttribute('[data-camera=instamatic]', 'aria-pressed'), 'true');
+  await page.click('#crop');
   await page.click('#turn');
+  await page.click('#cropped');
   await page.click('[data-frame="3"]');
   await page.click('.date .check');
   await settled(page);
@@ -225,6 +227,46 @@ try {
   await page.click('#export');
   await page.click('.size:last-of-type');
   assert.deepEqual(await download(page), { name: 'dusk-tri-x-400.jpg', size: [1600, 1067] });
+
+  // Cropping: a square, straightened, then a corner pulled in. The preview takes the same shape.
+  const shape = () => page.evaluate(() => { const { width, height } = document.getElementById('view'); return width / height; });
+  await page.click('#crop');
+  await settled(page);
+  if (shots) await page.screenshot({ path: join(shots, 'crop.png') });
+  await page.click('[data-shape="2"]');
+  await page.locator('#s-tilt').fill('5');
+  const box = await page.locator('#box').boundingBox();
+  assert.ok(Math.abs(box.width - box.height) < 1);
+  await page.mouse.move(box.x + box.width + 4, box.y + box.height + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 80, box.y + box.height - 60, { steps: 4 });
+  await page.mouse.up();
+  const cut = await page.locator('#box').boundingBox();
+  assert.ok(Math.abs(cut.x - box.x) < 1 && Math.abs(cut.y - box.y) < 1 && Math.abs(cut.width - cut.height) < 1 && cut.width < box.width - 50);
+  if (shots) await page.screenshot({ path: join(shots, 'crop-tilted.png') });
+  await page.keyboard.press('Enter');
+  await settled(page);
+  assert.ok(Math.abs(await shape() - 1) < .01);
+  await page.click('#export');
+  const { size: [side, other] } = await download(page);
+  assert.ok(side < 1200 && Math.abs(side - other) <= 1, `${side} x ${other}`);
+  for (let i = 0; i < 3; i++) await page.click('#undo');
+  await settled(page);
+  assert.ok(Math.abs(await shape() - 1.5) < .01);
+
+  // The GPU can go away while a phone does something else.
+  const lit = await look(page);
+  await page.evaluate(async () => {
+    const view = document.getElementById('view'), gone = view.getContext('webgl2').getExtension('WEBGL_lose_context');
+    gone.loseContext();
+    await new Promise((done) => setTimeout(done, 100));
+    const back = new Promise((done) => view.addEventListener('webglcontextrestored', done));
+    gone.restoreContext();
+    await back;
+  });
+  await settled(page);
+  assert.deepEqual(await look(page), lit);
+
   await page.hover('.shot:nth-child(1)');
   await page.click('.shot:nth-child(1) .remove');
   await settled(page);
@@ -251,6 +293,37 @@ try {
   assert.equal(await phone.inputValue('#day'), '2013-08-25');
   await settled(phone);
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390);
+  await phone.tap('#crop');
+  await settled(phone);
+  await phone.locator('#s-tilt').fill('-4');
+  if (shots) await phone.screenshot({ path: join(shots, 'phone-crop.png') });
+  assert.ok(await phone.isVisible('#cropped') && !(await phone.isVisible('#films')));
+  await phone.tap('#cropped');
+  await settled(phone);
+
+  // An iPhone shares the photo, so it can go to Photos. If that needs a fresh press, the button asks for one.
+  const iphone = await browser.newPage({ ...browsers.devices['iPhone 15'], defaultBrowserType: undefined });
+  iphone.setDefaultTimeout(15000);
+  await iphone.addInitScript(() => {
+    globalThis.shared = [];
+    navigator.canShare = () => true;
+    navigator.share = async ({ files }) => {
+      shared.push(files.map(({ name, type, size }) => [name, type, size > 1000]));
+      if (shared.length === 1) throw new DOMException('No press', 'NotAllowedError');
+    };
+  });
+  await iphone.goto(url);
+  await iphone.tap('[data-sample=bernina]');
+  await iphone.waitForSelector('body[data-view=edit]');
+  await settled(iphone);
+  await iphone.tap('#export');
+  await iphone.tap('#go');
+  await iphone.waitForFunction(() => document.getElementById('go').textContent === 'Save to Photos');
+  if (shots) await iphone.screenshot({ path: join(shots, 'phone-save.png') });
+  await iphone.tap('#go');
+  await iphone.waitForSelector('#save', { state: 'hidden' });
+  const file = ['bernina-ektachrome.jpg', 'image/jpeg', true];
+  assert.deepEqual(await iphone.evaluate(() => shared), [[file], [file]]);
 
   // On a weak connection the page answers before it has loaded, and gets over a file that fails.
   const slow = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

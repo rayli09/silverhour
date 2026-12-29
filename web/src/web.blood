@@ -127,21 +127,23 @@ pub fn develop_photo(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, hei
     develop_in_place(film, tweaks, mut pixels, width, height, day)
 }
 
-fn send(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
+fn send(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: u32, frame: u32) -> u32 {
     let frames = silverhour.Frame.all()
-    if frame.to_u64() >= frames.len() || develop_in_place(film, tweaks, mut pixels, width, height, day) != OK { return 0 }
-    let done = silverhour.mount(silverhour.Picture { pixels: pixels.to_vec(), width: width.to_u64(), height: height.to_u64() }, frames[frame.to_u64()])
+    let size = width.to_u64() * height.to_u64() * 4
+    if frame.to_u64() >= frames.len() || size > room.len() { return 0 }
+    if develop_in_place(film, tweaks, mut room[0..size], width, height, day) != OK { return 0 }
+    let done = silverhour.mount(room[0..size], width.to_u64(), height.to_u64(), frames[frame.to_u64()])
     let jpeg: Vec<u8> = try { image.jpeg_encode(image.Image { w: done.width.to_u32(), h: done.height.to_u32(), pixels: done.pixels }, JPEG_QUALITY)? } catch {
         image.Error.Malformed => return 0
         image.Error.Unsupported => return 0
         image.Error.PixelLimit { .. } => return 0
     }
-    give(jpeg.view_of(), mut out)
+    give(jpeg.view_of(), mut room)
 }
 
-/// Develops and frames a photo, writes it to `out` as a JPEG, and returns its length, or 0 when it could not.
-/// `day` is `yyyymmdd`, or 0 for no date.
+/// Develops and frames the photo at the start of `room`, writes it over it as a JPEG, and returns its length, or 0 when
+/// it could not. Using the same room saves memory. `day` is `yyyymmdd`, or 0 for no date.
 @export("export_photo")
-pub fn export_photo(film: u32, tweaks: [f32], mut pixels: [u8], width: u32, height: u32, day: u32, frame: u32, mut out: [u8]) -> u32 {
-    send(film, tweaks, mut pixels, width, height, day, frame, mut out)
+pub fn export_photo(film: u32, tweaks: [f32], mut room: [u8], width: u32, height: u32, day: u32, frame: u32) -> u32 {
+    send(film, tweaks, mut room, width, height, day, frame)
 }

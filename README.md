@@ -10,7 +10,7 @@ Make your photos look like they came from an old camera. It runs in your browser
 
 ## Cameras and films
 
-Pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain.
+Pick a camera, then load a film. The camera brings its lens, and the film brings its color and grain. Then crop, straighten and adjust, and save a JPEG at full size.
 
 | Camera | Films |
 | --- | --- |

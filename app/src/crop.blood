@@ -1,0 +1,148 @@
+/// Cropping and straightening: which part of the photo is kept, and how a finger changes it.
+///
+/// The photo is turned, then tilted around its middle. The part that is kept is an upright box over it,
+/// and it may never reach past the photo's edge.
+namespace silverhour_app
+
+/// Crops count in these parts of the turned photo's width and height, so equal crops are exactly equal.
+const PARTS: f64 = 100000.0
+/// The most a photo can be straightened either way, in tenths of a degree.
+pub const MOST_TILT: i32 = 200
+/// The smallest box, as a part of the photo's shorter side.
+const SMALLEST: f64 = 0.1
+
+@derive(Copy, Eq, Show)
+pub struct Crop {
+    /// Clockwise, in tenths of a degree.
+    pub tilt: i32
+    /// How far the middle of the box is from the middle of the photo.
+    pub x: i32
+    pub y: i32
+    pub width: i32
+    pub height: i32
+}
+
+/// The whole photo, as it was taken.
+pub fn Crop.whole() -> Crop { Crop { tilt: 0, x: 0, y: 0, width: 100000, height: 100000 } }
+
+/// A box in pixels of the turned photo, measured from its middle.
+@derive(Copy, Eq, Show)
+pub struct Box { pub x: f64, pub y: f64, pub width: f64, pub height: f64 }
+
+fn part(v: f64, of: f64) -> i32 { rounded(v / of * PARTS) }
+
+pub fn Crop.box(c: Crop, size: Size) -> Box {
+    let w = size.width.to_f64() / PARTS
+    let h = size.height.to_f64() / PARTS
+    Box { x: c.x.to_f64() * w, y: c.y.to_f64() * h, width: c.width.to_f64() * w, height: c.height.to_f64() * h }
+}
+
+pub fn Box.crop(b: Box, size: Size, tilt: i32) -> Crop {
+    let w = size.width.to_f64()
+    let h = size.height.to_f64()
+    Crop { tilt, x: part(b.x, w), y: part(b.y, h), width: part(b.width, w), height: part(b.height, h) }
+}
+
+/// The same crop after a quarter turn clockwise.
+pub fn Crop.turned(c: Crop) -> Crop { Crop { tilt: c.tilt, x: -c.y, y: c.x, width: c.height, height: c.width } }
+
+/// The cosine and sine of a tilt.
+fn lean(tilt: i32) -> (f64, f64) {
+    let angle = tilt.to_f64() / 1800.0 * 3.141592653589793
+    (std.f64.cos(angle), std.f64.sin(angle))
+}
+
+/// The room an upright box needs along the photo's own sides when the photo is tilted.
+fn needs(b: Box, tilt: i32) -> (f64, f64) {
+    let (c, s) = lean(tilt)
+    let t = std.f64.abs(s)
+    (b.width * c + b.height * t, b.width * t + b.height * c)
+}
+
+/// The box moved as little as it takes to lie on the photo. Its size has to fit already.
+fn pulled_in(b: Box, size: Size, tilt: i32) -> Box {
+    let (c, s) = lean(tilt)
+    let (wide, high) = needs(b, tilt)
+    let across = std.f64.max(0.0, (size.width.to_f64() - wide) / 2.0)
+    let down = std.f64.max(0.0, (size.height.to_f64() - high) / 2.0)
+    let u = std.f64.clamp(b.x * c + b.y * s, 0.0 - across, across)
+    let v = std.f64.clamp(b.y * c - b.x * s, 0.0 - down, down)
+    Box { x: u * c - v * s, y: u * s + v * c, ..b }
+}
+
+/// The box made smaller if it has to be, then moved onto the photo.
+pub fn Box.fitted(b: Box, size: Size, tilt: i32) -> Box {
+    let (wide, high) = needs(b, tilt)
+    let k = std.f64.min(1.0, std.f64.min(size.width.to_f64() / wide, size.height.to_f64() / high))
+    pulled_in(Box { width: b.width * k, height: b.height * k, ..b }, size, tilt)
+}
+
+/// Whether the box lies on the photo, give or take what rounding does.
+pub fn Box.lies_on(b: Box, size: Size, tilt: i32) -> bool {
+    let (c, s) = lean(tilt)
+    let (wide, high) = needs(b, tilt)
+    let slack = (size.width.to_f64() + size.height.to_f64()) / PARTS * 3.0
+    std.f64.abs(b.x * c + b.y * s) + wide / 2.0 <= size.width.to_f64() / 2.0 + slack
+        && std.f64.abs(b.y * c - b.x * s) + high / 2.0 <= size.height.to_f64() / 2.0 + slack
+}
+
+/// The furthest from `a` towards `b` that still lies on the photo.
+fn reach(a: Box, b: Box, size: Size, tilt: i32) -> Box {
+    if b.lies_on(size, tilt) { return b }
+    let low: f64 = 0.0
+    let high: f64 = 1.0
+    let best = a
+    for _ in 0..24u64 {
+        let t = (low + high) / 2.0
+        let there = Box {
+            x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, width: a.width + (b.width - a.width) * t, height: a.height + (b.height - a.height) * t
+        }
+        if there.lies_on(size, tilt) { low = t; best = there } else { high = t }
+    }
+    best
+}
+
+/// Which part of the box a finger holds: -1 for its left or top side, 1 for its right or bottom side, 0 for neither.
+@derive(Copy, Eq, Show)
+pub struct Grip { pub x: i32, pub y: i32 }
+
+/// The box after its `grip` was dragged by `(dx, dy)`. `ratio` is width over height, or 0 for any shape.
+pub fn Box.dragged(b: Box, grip: Grip, dx: f64, dy: f64, ratio: f64, size: Size, tilt: i32) -> Box {
+    if grip.x == 0 && grip.y == 0 { return pulled_in(Box { x: b.x + dx, y: b.y + dy, ..b }, size, tilt) }
+    let least = std.f64.min(size.width.to_f64(), size.height.to_f64()) * SMALLEST
+    let sx = grip.x.to_f64()
+    let sy = grip.y.to_f64()
+    let w = std.f64.max(std.f64.min(least, b.width), b.width + sx * dx)
+    let h = std.f64.max(std.f64.min(least, b.height), b.height + sy * dy)
+    if ratio > 0.0 {
+        w = if grip.y == 0 { w } else if grip.x == 0 { h * ratio } else { std.f64.max(w, h * ratio) }
+        h = w / ratio
+    }
+    let wider = Box { x: b.x + sx * (w - b.width) / 2.0, width: w, ..b }
+    let higher = Box { y: b.y + sy * (h - b.height) / 2.0, height: h, ..wider }
+    if ratio > 0.0 { return reach(b, higher, size, tilt).fitted(size, tilt) }
+    // One side after the other, so a side that is stuck at the edge doesn't hold the other back.
+    let first = reach(b, wider, size, tilt)
+    reach(first, Box { y: higher.y, height: h, ..first }, size, tilt).fitted(size, tilt)
+}
+
+/// The shapes a photo can be cropped to, as width over height when it lies on its side.
+/// 0 is any shape, and -1 the photo's own.
+pub fn shapes() -> [(str, str, f64); 6] {
+    [("Free", "Free", 0.0), ("Original", "Original", -1.0), ("Square", "Square", 1.0), ("5:4", "4:5", 1.25), ("3:2", "2:3", 1.5), ("16:9", "9:16", 16.0 / 9.0)]
+}
+
+/// Width over height for a shape, or 0 for any. Upright photos get upright shapes.
+pub fn ratio_of(shape: u32, size: Size) -> f64 {
+    let (_, _, ratio) = shapes()[shape.to_u64()]
+    let own = size.width.to_f64() / size.height.to_f64()
+    if ratio < 0.0 { own } else if ratio > 0.0 && own < 1.0 { 1.0 / ratio } else { ratio }
+}
+
+/// The largest box of a shape around the middle of `b`.
+pub fn Box.shaped(b: Box, ratio: f64, size: Size, tilt: i32) -> Box {
+    let w = size.width.to_f64()
+    let h = size.height.to_f64()
+    let wide = std.f64.min(w, h * ratio)
+    Box { width: wide, height: wide / ratio, ..b }.fitted(size, tilt)
+}

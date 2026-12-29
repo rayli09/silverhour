@@ -103,11 +103,11 @@ test "a tiny photo gets no date" {
 }
 
 test "frames add card around the photo" {
-    let card = mount(Picture { pixels: flat(100, 100, 90), width: 100, height: 100 }, .Instant)
+    let card = mount(flat(100, 100, 90).view_of(), 100, 100, .Instant)
     assert card.width == 114 && card.height == 131
     assert card.pixels.len() == 114 * 131 * 4
     assert card.pixels[0] == 244
     assert card.pixels[(7 * 114 + 7) * 4] == 90
-    let bare = mount(Picture { pixels: flat(10, 10, 90), width: 10, height: 10 }, .None)
+    let bare = mount(flat(10, 10, 90).view_of(), 10, 10, .None)
     assert bare.width == 10 && bare.pixels.len() == 400
 }
