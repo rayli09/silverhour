@@ -40,10 +40,11 @@ pub fn Glow.of(pixels: [u8], width: u64, height: u64) -> Glow fails { DevelopErr
     let side = std.num.min<u64>(w, h)
     let tight = mist.clone()
     spread(mut mist, w, h, std.num.max<u64>(side / 22, 1))
-    spread(mut tight, w, h, std.num.max<u64>(side / 110, 1))
+    // Scans of CineStill 800T: the red ring is strongest right around a light and gone by 3% of the short side.
+    spread(mut tight, w, h, std.num.max<u64>(side / 200, 1))
     let wide = tight.clone()
     spread(mut wide, w, h, std.num.max<u64>(side / 45, 1))
-    for i in 0..w * h { mist[i * 4 + 3] = tight[i * 4 + 3] * 0.6 + wide[i * 4 + 3] * 0.9 }
+    for i in 0..w * h { mist[i * 4 + 3] = tight[i * 4 + 3] * 1.0 + wide[i * 4 + 3] * 0.1 }
     Glow { texels: mist, width: w, height: h, scale }
 }
 

@@ -6,9 +6,10 @@
     python3 films/fit.py spectral_film_lut Fixer core/src/stocks.blood
 
 Both projects read the curves off the makers' data sheets. This only takes their numbers; none of their code runs.
-What a data sheet cannot say (how strongly the layers hold each other back, how hard a lab prints) is set by eye in FILMS.
+What a data sheet cannot say (how strongly the layers hold each other back, how hard a lab prints) starts from the values
+in FILMS. films/match.py then compares the result with real scans and writes the small corrections in films/matched.json.
 """
-import ast, json, pathlib, sys, warnings
+import ast, copy, json, pathlib, sys, warnings
 import numpy as np, colour
 from scipy.optimize import nnls, lsq_linear, least_squares
 from scipy.interpolate import PchipInterpolator
@@ -193,16 +194,16 @@ def hp5sens():
     c = fx('ilford-hp5plus')['spectral_sensitivity']['channels']['k']; v = np.interp(W, c['wavelength'], c['value'], left=0, right=0)
     return np.clip(v, 0, None) / A * A.mean()      # the chart was made under tungsten light
 GREY = np.linspace(-9, 5.5, 160)          # stops around middle grey
-def balance(f, q, tint=None):
+def balance(f, q, tint=None, tone=None):
     """What a lab does: brings the greys back towards neutral. `q` is how far; the rest is the film's own cast.
-    `tint(level)` adds a wanted lean, in density, for a print level 0..1."""
+    `tint(level)` adds a wanted lean, in density, for a print level 0..1. `tone(level)` answers the level it should have."""
     neg = isinstance(f, (Negative, Silver))
     pg = f.pg if neg else f.g; pa = (f.pa if neg else f.a).copy(); D = f.PD if neg else f.D
     l = .18 * 2. ** np.repeat(GREY[:, None], 3, 1)
     h = f.off - f.con * (f.neg(l) @ f.P.T) if neg else np.log10(l / .18) * f.con + f.ref
     a = at(pg, pa, h); rgb = 10 ** -(a @ D) @ V50; Y = rgb @ [.2126, .7152, .0722]
-    want = np.clip(Y, 1e-4, None)[:, None] * np.ones(3)
-    cast = np.log10(np.clip(rgb, 1e-5, None)) - np.log10(want)
+    want = np.clip(Y if tone is None else lin(tone(scr(np.clip(Y, 0, 1)))), 1e-4, None)[:, None] * np.ones(3)
+    cast = np.log10(np.clip(rgb, 1e-5, None)) - np.log10(np.clip(Y, 1e-4, None)[:, None])
     want = want * 10 ** (cast * (1 - q))
     if tint is not None: want = want * 10 ** -np.array([tint(v) for v in scr(np.clip(Y, 0, 1))])
     b = a.copy()
@@ -224,29 +225,45 @@ def lean(sh=(0, 0, 0), hi=(0, 0, 0)):
 # --- the films
 N, K, FU = Negative, 'kodak_supra_endura', 'fuji_ca_super_c'
 T = 10 ** on(F['kodak_trix_400']['log_sensitivity'][0], 'log')
+# For each: the model, how far the lab brings its greys to neutral, and a lean.
 FILMS = {
- 'gold-200':      balance(N('kodak_gold_200', K, k=.08, con=.81), .45, lean((-.01, 0, .01), (-.012, 0, .05))),
- 'ultramax-400':  balance(N('kodak_ultramax_400', K, k=.1, con=.84), .6, lean((0, 0, 0), (-.004, 0, .012))),
- 'portra-400':    balance(N('kodak_portra_400', 'kodak_portra_endura', k=.05, ev=.9, con=.8), .8, lean((0, 0, 0), (-.006, 0, .02))),
- 'ektar-100':     balance(N('kodak_ektar_100', K, k=.13, ev=.3, con=.82), .7),
- 'ektachrome':    balance(Slide('kodak_e100', k=.08, con=.95), .6),
- 'kodachrome-64': balance(Slide('kodachrome_64', k=.09, con=.98), .6, lean((-.01, 0, 0), (-.004, 0, .012))),
- 'vision-500t':   balance(N('kodak_5219', 'kodak_portra_endura', k=.08, light=A, con=.93), .8, lean((.12, 0, -.03), (-.02, 0, .03))),
- 'tri-x-400':     Silver(T, bwcurve('kodak-trix400'), '3', con=1.12),
- 'pro-400h':      balance(N('fuji_pro_400h', FU, k=.06, ev=1.0, con=.96, mid=.225), .85, lean((.03, 0, -.012), (.006, -.006, 0))),
- 'superia-400':   balance(N('fuji_superia_xtra_400', FU, k=.11, con=.94, mid=.205), .7, lean((0, -.012, 0), (0, -.01, .006))),
- 'velvia-50':     balance(Slide('fuji_velvia_50', k=.2, con=1.0), .6, lean((-.01, .01, -.01))),
- 'provia-100f':   balance(Slide('fuji_provia_100f', k=.09, con=.94), .6),
- 'hp5-plus':      Silver(hp5sens(), bwcurve('ilford-hp5plus'), '2', con=.95),
- 'instax':        balance(Slide('fuji_instax_color', k=.03, con=.78, mid=.205), .5, lean((.03, 0, -.04), (0, 0, .02))),
- 'fp-100c':       balance(Slide('fuji_fp100c', k=.05, con=.88), .5),
+ 'gold-200':      (N('kodak_gold_200', K, k=.08, con=.81), .45, lean((-.01, 0, .01), (-.012, 0, .05))),
+ 'ultramax-400':  (N('kodak_ultramax_400', K, k=.1, con=.84), .6, lean((0, 0, 0), (-.004, 0, .012))),
+ 'portra-400':    (N('kodak_portra_400', 'kodak_portra_endura', k=.05, ev=.9, con=.8), .8, lean((0, 0, 0), (-.006, 0, .02))),
+ 'ektar-100':     (N('kodak_ektar_100', K, k=.13, ev=.3, con=.82), .7),
+ 'ektachrome':    (Slide('kodak_e100', k=.08, con=.95), .6),
+ 'kodachrome-64': (Slide('kodachrome_64', k=.09, con=.98), .6, lean((-.01, 0, 0), (-.004, 0, .012))),
+ 'vision-500t':   (N('kodak_5219', 'kodak_portra_endura', k=.08, light=A, con=.93), .8, lean((.12, 0, -.03), (-.02, 0, .03))),
+ 'tri-x-400':     (Silver(T, bwcurve('kodak-trix400'), '3', con=1.12), 0),
+ 'pro-400h':      (N('fuji_pro_400h', FU, k=.06, ev=1.0, con=.96, mid=.225), .85, lean((.03, 0, -.012), (.006, -.006, 0))),
+ 'superia-400':   (N('fuji_superia_xtra_400', FU, k=.11, con=.94, mid=.205), .7, lean((0, -.012, 0), (0, -.01, .006))),
+ 'velvia-50':     (Slide('fuji_velvia_50', k=.2, con=1.0), .6, lean((-.01, .01, -.01))),
+ 'provia-100f':   (Slide('fuji_provia_100f', k=.09, con=.94), .6),
+ 'hp5-plus':      (Silver(hp5sens(), bwcurve('ilford-hp5plus'), '2', con=.95), 0),
+ 'instax':        (Slide('fuji_instax_color', k=.03, con=.78, mid=.205), .5, lean((.03, 0, -.04), (0, 0, .02))),
+ 'fp-100c':       (Slide('fuji_fp100c', k=.05, con=.88), .5),
 }
+
+MATCHED = pathlib.Path(__file__).with_name('matched.json')
+def bump(v, at, wide): return np.exp(-((v - at) / wide) ** 2) * np.clip(v * 12, 0, 1) * np.clip((1 - v) * 12, 0, 1)
+def matched(name, fix=None):
+    """A film with its corrections from real scans: how its layers see colour, its leans, and its shadows, middle and lights."""
+    model, q, *lean_ = FILMS[name]; f = copy.deepcopy(model); lean_ = lean_[0] if lean_ else lean()
+    if fix is None: fix = json.loads(MATCHED.read_text()).get(name, [0] * 15)
+    c, sh, hi, (low, mid, high) = np.split(np.array(fix, float), [6, 9, 12]); M = np.zeros((3, 3)); M[~np.eye(3, dtype=bool)] = c; M -= np.diag(M.sum(1))
+    f.S = f.S + M
+    # Greys keep their order: a tone may not turn back.
+    tone = lambda v: np.interp(v, LEVELS, np.maximum.accumulate(np.clip(LEVELS + low * bump(LEVELS, .2, .15) + mid * bump(LEVELS, .5, .2) + high * bump(LEVELS, .85, .18), 0, 1)))
+    return balance(f, q, lambda v: lean_(v) + sh * (1 - v) ** 2 + hi * v ** 2, tone)
+LEVELS = np.linspace(0, 1, 257)
 
 # --- what the core needs of each
 N_, L16 = 40, np.arange(400, 701, 20.)
-# Diffuse RMS granularity times 1000. Slides, Tri-X and the Fuji negatives: from the data sheets. Kodak's colour negatives,
-# HP5 and instant film: estimates, because their makers publish another number or none.
-RMS = {'gold-200': 4.4, 'ultramax-400': 4.6, 'portra-400': 3.7, 'ektar-100': 2.1, 'ektachrome': 8, 'kodachrome-64': 10, 'vision-500t': 5, 'tri-x-400': 17, 'pro-400h': 4, 'superia-400': 4, 'velvia-50': 9, 'provia-100f': 8, 'hp5-plus': 16, 'instax': 5, 'fp-100c': 5}
+# How grainy each film is. The data sheets' granularity made prints far smoother than real scans (a scanner sees the
+# clumps sharper than the 48 micron hole they are measured through, and Kodak and Ilford publish another number or none). So
+# these are set until a grey patch has the grain of the smoother scans of that film: see films/measure.js. FP-100C and Instax
+# have too few scans and are estimates.
+GRAIN = {'gold-200': 18, 'ultramax-400': 14.4, 'portra-400': 10.4, 'ektar-100': 7.6, 'ektachrome': 14, 'kodachrome-64': 21.6, 'vision-500t': 11.5, 'tri-x-400': 27, 'pro-400h': 14.5, 'superia-400': 13.3, 'velvia-50': 22, 'provia-100f': 14, 'hp5-plus': 18, 'instax': 7.2, 'fp-100c': 7.8}
 axis = np.concatenate([[0], np.geomspace(1e-4, 4.4763, 21)]); CUBE = scene(np.stack(np.meshgrid(axis, axis, axis, indexing='ij'), -1).reshape(-1, 3))
 def pack(f):
     neg = isinstance(f, (Negative, Silver)); e = np.log10(np.clip(CUBE @ f.S.T, 1e-5, None) / .18)
@@ -277,13 +294,13 @@ def run(o, l):
     return 10 ** -(pick(o['paper'], h) @ o['dyes']) @ o['weights'].T
 if __name__ == '__main__':
     P = {}; ax = np.linspace(0, 1, 9); g = lin(np.stack(np.meshgrid(ax, ax, ax), -1).reshape(-1, 3))
-    for n, f in FILMS.items():
-        P[n] = o = pack(f); a, b = (scr(np.clip(v, 0, 1)) for v in (f(scene(g)), run(o, g))); print(n, 'fit error mean %.4f max %.4f' % (abs(a - b).mean(), abs(a - b).max()))
+    for n in FILMS:
+        f = matched(n); P[n] = o = pack(f); a, b = (scr(np.clip(v, 0, 1)) for v in (f(scene(g)), run(o, g))); print(n, 'fit error mean %.4f max %.4f' % (abs(a - b).mean(), abs(a - b).max()))
     v = lambda a: '[' + ', '.join('%.4g' % x if ('.' in '%.4g' % x and 'e' not in '%.4g' % x) else '%.4f' % x for x in a) + ']'
     m = lambda a: '[' + ', '.join(v(r) for r in a) + ']'
     out = ['/// What each film was measured to do. Written by films/fit.py from published measurements; do not edit by hand.', '/// NOTICES.md says where the numbers come from.', 'namespace silverhour', '']
     C = lambda c: 'Curve { from: %.4f, step: %.5f, density: %s }' % (c[0], c[1], m(c[2]))
     for n, o in P.items():
         neg = '.Some(Negative { layers: %s, printing: %s, aim: %s })' % (C(o['exposed']), m(o['printing']), v(o['aim'])) if o['neg'] else '.None'
-        out += ['pub const %s: Stock = Stock {' % n.upper().replace('-', '_'), '    sense: ' + m(o['sense']), '    couple: ' + m(o['couple']), '    negative: ' + neg, '    dye: ' + C(o['paper']), '    dyes: ' + m(o['dyes']), '    seen: ' + m(o['weights']), '    grain: %.4f' % (RMS[n] / 1000), '    mono: ' + ('true' if n in ('tri-x-400', 'hp5-plus') else 'false'), '}', '']
+        out += ['pub const %s: Stock = Stock {' % n.upper().replace('-', '_'), '    sense: ' + m(o['sense']), '    couple: ' + m(o['couple']), '    negative: ' + neg, '    dye: ' + C(o['paper']), '    dyes: ' + m(o['dyes']), '    seen: ' + m(o['weights']), '    grain: %.4f' % (GRAIN[n] / 1000), '    mono: ' + ('true' if n in ('tri-x-400', 'hp5-plus') else 'false'), '}', '']
     open(OUT, 'w').write('\n'.join(out))

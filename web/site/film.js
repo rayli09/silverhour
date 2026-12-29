@@ -19,8 +19,8 @@ void main() {
   vec3 c = light(texelFetch(photo, at, 0).rgb);
   if (halation > 0.0 || mist > 0.0) {
     vec4 spread = texture(glow, middle / glowScale / glowSize);
-    float ring = spread.a * halation * 1.7 * (1.0 - clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-    c = mix(c, max(spread.rgb, c * 0.55), mist * 0.42) + ring * vec3(1.0, 0.24, 0.05);
+    float ring = spread.a * halation * 3.4 * (1.0 - clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
+    c = mix(c, max(spread.rgb, c * 0.55), mist * 0.42) + ring * vec3(1.0, 0.15, 0.05);
   }
   if (vignette != 0.0) {
     vec2 half_ = vec2(size) * 0.5, d = middle - half_;
@@ -36,7 +36,7 @@ void main() {
   vec3 v = found.rgb;
   if (rough > 0.0) {
     vec4 n = (texture(tile, (middle / cell + 0.5) / 512.0) * 255.0 - 128.0) / 36.0;
-    vec3 own = mono ? n.rrr : n.r * 0.8 + n.gba * 0.6;
+    vec3 own = mono ? n.rrr : n.r * 0.9 + n.gba * 0.44;
     v += own * rough * found.a;
   }
   color = vec4(clamp(v, 0.0, 1.0), 1.0);

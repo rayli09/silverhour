@@ -30,21 +30,21 @@ pub struct Camera {
 pub fn films() -> [Film; 16] {
     [
         Film { id: "original", maker: "", name: "Original", note: "The photo as it came", halation: 0.0, clump: 0.3 }
-        Film { id: "gold-200", maker: "Kodak", name: "Gold 200", note: "Warm and sunny", halation: 0.16, clump: 0.42 }
-        Film { id: "ultramax-400", maker: "Kodak", name: "UltraMax 400", note: "Bright and punchy", halation: 0.16, clump: 0.5 }
-        Film { id: "portra-400", maker: "Kodak", name: "Portra 400", note: "Soft, lovely skin", halation: 0.05, clump: 0.4 }
-        Film { id: "ektar-100", maker: "Kodak", name: "Ektar 100", note: "Bold and very fine", halation: 0.05, clump: 0.22 }
-        Film { id: "kodachrome-64", maker: "Kodak", name: "Kodachrome 64", note: "Deep reds, 1970s", halation: 0.05, clump: 0.28 }
-        Film { id: "ektachrome", maker: "Kodak", name: "Ektachrome", note: "Clean, cool slides", halation: 0.05, clump: 0.25 }
+        Film { id: "gold-200", maker: "Kodak", name: "Gold 200", note: "Warm and sunny", halation: 0.08, clump: 0.42 }
+        Film { id: "ultramax-400", maker: "Kodak", name: "UltraMax 400", note: "Bright and punchy", halation: 0.08, clump: 0.5 }
+        Film { id: "portra-400", maker: "Kodak", name: "Portra 400", note: "Soft, lovely skin", halation: 0.025, clump: 0.4 }
+        Film { id: "ektar-100", maker: "Kodak", name: "Ektar 100", note: "Bold and very fine", halation: 0.025, clump: 0.34 }
+        Film { id: "kodachrome-64", maker: "Kodak", name: "Kodachrome 64", note: "Deep reds, 1970s", halation: 0.025, clump: 0.34 }
+        Film { id: "ektachrome", maker: "Kodak", name: "Ektachrome", note: "Clean, cool slides", halation: 0.025, clump: 0.34 }
         Film { id: "vision-500t", maker: "Kodak", name: "Vision3 500T", note: "Movie nights, red glow", halation: 0.62, clump: 0.5 }
-        Film { id: "tri-x-400", maker: "Kodak", name: "Tri-X 400", note: "Gritty black and white", halation: 0.06, clump: 0.3 }
-        Film { id: "pro-400h", maker: "Fuji", name: "Pro 400H", note: "Airy, minty shadows", halation: 0.05, clump: 0.42 }
-        Film { id: "superia-400", maker: "Fuji", name: "Superia 400", note: "Everyday, cool greens", halation: 0.12, clump: 0.5 }
-        Film { id: "velvia-50", maker: "Fuji", name: "Velvia 50", note: "Vivid landscapes", halation: 0.04, clump: 0.2 }
-        Film { id: "provia-100f", maker: "Fuji", name: "Provia 100F", note: "True to life", halation: 0.04, clump: 0.2 }
-        Film { id: "hp5-plus", maker: "Ilford", name: "HP5 Plus", note: "Soft black and white", halation: 0.06, clump: 0.3 }
-        Film { id: "instax", maker: "Fuji", name: "Instax", note: "Party snapshots", halation: 0.04, clump: 0.7 }
-        Film { id: "fp-100c", maker: "Fuji", name: "FP-100C", note: "Rich peel-apart prints", halation: 0.04, clump: 0.6 }
+        Film { id: "tri-x-400", maker: "Kodak", name: "Tri-X 400", note: "Gritty black and white", halation: 0.03, clump: 0.38 }
+        Film { id: "pro-400h", maker: "Fuji", name: "Pro 400H", note: "Airy, turquoise skies", halation: 0.025, clump: 0.42 }
+        Film { id: "superia-400", maker: "Fuji", name: "Superia 400", note: "Everyday, warm shadows", halation: 0.06, clump: 0.5 }
+        Film { id: "velvia-50", maker: "Fuji", name: "Velvia 50", note: "Vivid landscapes", halation: 0.02, clump: 0.34 }
+        Film { id: "provia-100f", maker: "Fuji", name: "Provia 100F", note: "True to life", halation: 0.02, clump: 0.34 }
+        Film { id: "hp5-plus", maker: "Ilford", name: "HP5 Plus", note: "Soft black and white", halation: 0.03, clump: 0.45 }
+        Film { id: "instax", maker: "Fuji", name: "Instax", note: "Party snapshots", halation: 0.02, clump: 0.7 }
+        Film { id: "fp-100c", maker: "Fuji", name: "FP-100C", note: "Rich peel-apart prints", halation: 0.02, clump: 0.6 }
     ]
 }
 

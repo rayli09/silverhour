@@ -34,7 +34,7 @@ pub fn grain_tile() -> Vec<u8> {
         let coarse = soften(soften(soften(fine.view_of(), 2).view_of(), 2).view_of(), 3)
         let power: f32 = 0.0
         for i in 0..count {
-            field[i] = fine[i] - coarse[i] * 0.85
+            field[i] = fine[i] - coarse[i] * 0.55
             power += field[i] * field[i]
         }
         let scale = TILE_STEP / std.f32.sqrt(power / count.to_f32())

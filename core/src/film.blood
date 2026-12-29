@@ -38,7 +38,7 @@ pub struct Stock {
     pub dyes: [[f32; 16]; 3]
     /// What light at those wavelengths adds to red, green and blue.
     pub seen: [[f32; 16]; 3]
-    /// The film's granularity: how much its density varies at a density of 1.
+    /// How much its density varies at a density of 1, matched to the grain of real scans.
     pub grain: f32
     /// One layer of silver, so no colour.
     pub mono: bool
@@ -137,7 +137,7 @@ fn scene(light: f32) -> f32 {
     std.f32.exp2(stops * 0.8 + over * over * 0.2)
 }
 
-/// Grain is measured through a 48 micron hole. This takes it to a grain tile's texel, where 1500 span the film's short side.
+/// Takes a film's grain to a texel of the grain tile, where 1500 span the film's short side.
 const GRAIN_AT_TEXEL: f32 = 1.45
 
 /// Exposes, develops and prints. Answers red, green and blue as screen values, then how much grain moves them.
@@ -180,8 +180,10 @@ fn develop_light(film: Stock, light: [f32; 3]) -> [f32; 4] {
     let y = std.num.max<f32>(luminance(c), 0.003)
     // The slope of the screen's own curve turns a change of light into a change of screen value.
     let grain = std.f32.abs(moved) * 2.3025851 * 0.4396 * std.f32.pow(y, -0.58333)
-    // In a clear bright sky the sum runs past what a print shows, so it stops at a strong grain.
-    [to_screen(c[0]), to_screen(c[1]), to_screen(c[2]), std.num.min<f32>(grain, 0.075)]
+    // In a clear bright sky the sum runs past what a print shows, so it stops at a very strong grain.
+    // Real black and white scans are much smoother in the lights than the sum says.
+    let calm = if film.mono { 1.0 - 0.6 * smooth(0.35, 0.85, y) } else { 1.0 }
+    [to_screen(c[0]), to_screen(c[1]), to_screen(c[2]), std.num.min<f32>(grain * calm, 0.11)]
 }
 
 /// Clumps land at random, so their spread grows with the square root of how many there are.
