@@ -1,10 +1,13 @@
-# Silverhour
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="art/logo-dark.svg">
+  <img src="art/logo-light.svg" alt="Silverhour" width="360">
+</picture>
 
-Film filters for your photos, written in [Blood](https://github.com/anomalyco/blood). Import photos, pick a film, adjust it, export. Everything runs in the browser and nothing is uploaded. No photo at hand? The start screen has six to try.
+Make your photos look like they came from an old camera. It runs in your browser, and your photos never leave your device.
 
-> Early days: tested in Chromium only. A Mac app is planned after the web app.
+![A Greek harbour in the Celadon filter, with the five cameras on the left and the sliders on the right](art/screenshot.webp)
 
-## Filters
+## Cameras
 
 | Filter | Like | Look |
 | --- | --- | --- |
@@ -14,40 +17,21 @@ Film filters for your photos, written in [Blood](https://github.com/anomalyco/bl
 | Chrome | a Leica M | Slide film: deep reds, dark blue skies |
 | Sunporch | an instant camera | A faded print in its white card |
 
-These names say what a filter takes after. Silverhour has no connection to the companies: see [NOTICES.md](NOTICES.md).
+Silverhour has no connection to these companies.
 
-## How a photo is developed
+## Run it
 
-1. **Light.** The photo becomes linear light. Halation, mist, the vignette and the printed date are light too, so the film reacts to them.
-2. **Film.** Each of three layers sees a little of the others' colour and answers along its own curve. Strong colours gain dye, which darkens them, and six hues then turn the way the stock turns them.
-3. **Print.** Contrast, highlights, shadows, saturation and fade work on the result.
-4. **Grain.** Soft clumps, partly shared between the layers, strongest in the midtones. They scale with the photo, so a preview and a full-size export match.
-
-Steps 2 and 3 are worked out once for a 33×33×33 table, which the preview and the export both read.
-
-## Layout
-
-- `core/` is the film model. It has no access to files, the network or the screen, so every platform can share it.
-- `art/` draws the camera picture that is modelled in 3D.
-- `web/src/` is what the browser calls, compiled to WebAssembly. It also writes the JPEG.
-- `web/site/` is the page. Its JavaScript draws the preview with WebGL 2, and a test compares that with the core.
-
-To change a filter, edit its numbers in `core/src/filters.blood` and build.
-
-## Develop
-
-Needs Blood 0.0.26, Clang and `wasm-ld`. Blood is pre-alpha and breaks between releases, so the version is pinned in `workspace.blood`.
+Silverhour is written in [Blood](https://github.com/anomalyco/blood). You need Blood 0.0.26, Clang and `wasm-ld`.
 
 ```sh
-blood check && blood test && blood lint
 web/build.sh
 python3 -m http.server 8080 --directory web/dist
 ```
 
-Then open `http://localhost:8080`.
+Then open `http://localhost:8080`. It's early: so far it has only been tested in Chromium.
 
-To run the browser tests: `cd web/test && npm install && npx playwright install chromium && npm test`.
+To check a change, run `blood check && blood test && blood lint`. For the browser tests, run `npm install && npx playwright install chromium && npm test` in `web/test`. [How it works](docs/how-it-works.md) explains the film model and where things are.
 
 ## License
 
-[MIT](LICENSE). See [NOTICES.md](NOTICES.md) for the sample photos, the typeface and film names.
+[MIT](LICENSE). The sample photos and the typeface are credited in [NOTICES.md](NOTICES.md).
